@@ -1,0 +1,420 @@
+import 'feed_models.dart';
+import 'muster_models.dart';
+import 'serialization_utils.dart';
+
+enum UserRole { superAdmin, manager }
+
+enum LoginError {
+  emptyEmail,
+  invalidEmailFormat,
+  emptyPassword,
+  invalidCredentials,
+  managerAccessDisabled,
+  wrongOldPassword,
+  weakPassword,
+  samePassword,
+  requiresRecentLogin,
+  authNotConfigured,
+  networkOrServerError,
+}
+
+class AppAuthCredentials {
+  static const String adminEmail = 'hasetanmay90@gmail.com';
+  static const String adminPassword = 'Admin@123';
+
+  static const Map<String, String> adminAccounts = {
+    'hasetanmay90@gmail.com': 'Admin@123',
+    'vaibhavpawase143@gmail.com': 'Vaibhav@2004',
+  };
+
+  static bool isAdminEmail(String email) =>
+      adminAccounts.containsKey(email.trim().toLowerCase());
+
+  static String? initialPasswordFor(String email) =>
+      adminAccounts[email.trim().toLowerCase()];
+}
+
+enum LicenseStatus { active, expired }
+
+enum LicenseKeyError { empty, invalidFormat }
+
+sealed class LicenseActivationResult {
+  const LicenseActivationResult();
+}
+
+class LicenseActivationSuccess extends LicenseActivationResult {
+  const LicenseActivationSuccess(this.updatedLicense);
+  final DairyLicense updatedLicense;
+}
+
+class LicenseActivationFailure extends LicenseActivationResult {
+  const LicenseActivationFailure(this.error);
+  final LicenseKeyError error;
+}
+
+class DairyLicense {
+  const DairyLicense({
+    required this.tenantId,
+    required this.licenseKey,
+    required this.issueDate,
+    required this.expiryDate,
+    required this.status,
+    this.planName = 'Annual Pro SaaS',
+  });
+
+  final String tenantId;
+  final String licenseKey;
+  final DateTime issueDate;
+  final DateTime expiryDate;
+  final LicenseStatus status;
+  final String planName;
+
+  bool get isExpired => status == LicenseStatus.expired;
+
+  int daysRemaining([DateTime? referenceDate]) {
+    final now = referenceDate ?? DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final expiry = DateTime(expiryDate.year, expiryDate.month, expiryDate.day);
+    return expiry.difference(today).inDays;
+  }
+
+  bool isExpiringSoon([DateTime? referenceDate, int withinDays = 30]) {
+    if (isExpired) return false;
+    final remaining = daysRemaining(referenceDate);
+    return remaining >= 0 && remaining <= withinDays;
+  }
+
+  DairyLicense copyWith({
+    String? tenantId,
+    String? licenseKey,
+    DateTime? issueDate,
+    DateTime? expiryDate,
+    LicenseStatus? status,
+    String? planName,
+  }) {
+    return DairyLicense(
+      tenantId: tenantId ?? this.tenantId,
+      licenseKey: licenseKey ?? this.licenseKey,
+      issueDate: issueDate ?? this.issueDate,
+      expiryDate: expiryDate ?? this.expiryDate,
+      status: status ?? this.status,
+      planName: planName ?? this.planName,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'tenantId': tenantId,
+      'licenseKey': licenseKey,
+      'issueDate': issueDate.toIso8601String(),
+      'expiryDate': expiryDate.toIso8601String(),
+      'status': status.name,
+      'planName': planName,
+    };
+  }
+
+  factory DairyLicense.fromMap(Map<String, dynamic> map) {
+    return DairyLicense(
+      tenantId: (map['tenantId'] ?? '') as String,
+      licenseKey: (map['licenseKey'] ?? '') as String,
+      issueDate: parseModelDate(map['issueDate']),
+      expiryDate: parseModelDate(map['expiryDate']),
+      status: parseModelEnum(
+        LicenseStatus.values,
+        map['status'],
+        LicenseStatus.active,
+      ),
+      planName: (map['planName'] ?? 'Annual Pro SaaS') as String,
+    );
+  }
+}
+
+class ManagerProfile {
+  const ManagerProfile({
+    required this.id,
+    required this.tenantId,
+    required this.fullName,
+    required this.phone,
+    this.email = '',
+    this.password = '',
+    this.isActive = true,
+    this.isDeleted = false,
+    this.deletedAt,
+  });
+
+  final String id;
+  final String tenantId;
+  final String fullName;
+  final String phone;
+  final String email;
+  final String password;
+  final bool isActive;
+  final bool isDeleted;
+  final DateTime? deletedAt;
+
+  ManagerProfile copyWith({
+    String? id,
+    String? tenantId,
+    String? fullName,
+    String? phone,
+    String? email,
+    String? password,
+    bool? isActive,
+    bool? isDeleted,
+    DateTime? deletedAt,
+  }) {
+    return ManagerProfile(
+      id: id ?? this.id,
+      tenantId: tenantId ?? this.tenantId,
+      fullName: fullName ?? this.fullName,
+      phone: phone ?? this.phone,
+      email: email ?? this.email,
+      password: password ?? this.password,
+      isActive: isActive ?? this.isActive,
+      isDeleted: isDeleted ?? this.isDeleted,
+      deletedAt: deletedAt ?? this.deletedAt,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'tenantId': tenantId,
+      'fullName': fullName,
+      'phone': phone,
+      'email': email,
+      'password': password,
+      'isActive': isActive,
+      if (isDeleted) 'isDeleted': true,
+      if (deletedAt != null) 'deletedAt': deletedAt!.toIso8601String(),
+    };
+  }
+
+  factory ManagerProfile.fromMap(Map<String, dynamic> map) {
+    return ManagerProfile(
+      id: (map['id'] ?? '') as String,
+      tenantId: (map['tenantId'] ?? '') as String,
+      fullName: (map['fullName'] ?? '') as String,
+      phone: (map['phone'] ?? '') as String,
+      email: ((map['email'] ?? '') as String).trim().toLowerCase(),
+      password: (map['password'] ?? '') as String,
+      isActive: (map['isActive'] as bool?) ?? true,
+      isDeleted: map['isDeleted'] == true,
+      deletedAt: map['deletedAt'] != null
+          ? parseModelDate(map['deletedAt'])
+          : null,
+    );
+  }
+}
+
+enum DairyPaymentCollectionMode {
+  milkBillDeduction,
+  cashOnly,
+  both,
+}
+
+enum BackupFrequency {
+  musterWise,
+  monthly,
+}
+
+class DairyTenant {
+  const DairyTenant({
+    required this.id,
+    required this.name,
+    required this.marathiName,
+    required this.location,
+    required this.phone,
+    this.ownerName = '',
+    this.musterFrequency = MusterFrequency.days15,
+    this.paymentCollectionMode = DairyPaymentCollectionMode.both,
+    this.musterPaymentDays = const [],
+    this.backupFrequency = BackupFrequency.musterWise,
+    this.backupEmail = '',
+    this.lastBackupAt,
+    required this.license,
+    required this.createdAt,
+    this.feedCategories,
+    this.isDeleted = false,
+    this.deletedAt,
+    this.cachedStockValue,
+    this.cachedPendingDues,
+    this.cachedFarmerCount,
+  });
+
+  final String id;
+  final String name;
+  final String marathiName;
+  final String location;
+  final String phone;
+  final String ownerName;
+  final MusterFrequency musterFrequency;
+  final DairyPaymentCollectionMode paymentCollectionMode;
+  final List<int> musterPaymentDays;
+  final BackupFrequency backupFrequency;
+  final String backupEmail;
+  final DateTime? lastBackupAt;
+  final DairyLicense license;
+  final DateTime createdAt;
+  final List<FeedCategory>? feedCategories;
+  final bool isDeleted;
+  final DateTime? deletedAt;
+  final double? cachedStockValue;
+  final double? cachedPendingDues;
+  final int? cachedFarmerCount;
+
+  List<FeedCategory> get effectiveFeedCategories =>
+      feedCategories ?? FeedCategory.defaults;
+
+  List<int> get effectiveMusterPaymentDays {
+    final expectedCount = musterFrequency == MusterFrequency.days10 ? 3 : 2;
+    if (musterPaymentDays.length == expectedCount) {
+      return musterPaymentDays;
+    }
+    return musterFrequency == MusterFrequency.days10
+        ? const [15, 25, 5]
+        : const [20, 5];
+  }
+
+  DairyTenant copyWith({
+    String? id,
+    String? name,
+    String? marathiName,
+    String? location,
+    String? phone,
+    String? ownerName,
+    MusterFrequency? musterFrequency,
+    DairyPaymentCollectionMode? paymentCollectionMode,
+    List<int>? musterPaymentDays,
+    BackupFrequency? backupFrequency,
+    String? backupEmail,
+    DateTime? lastBackupAt,
+    DairyLicense? license,
+    DateTime? createdAt,
+    List<FeedCategory>? feedCategories,
+    bool? isDeleted,
+    DateTime? deletedAt,
+    double? cachedStockValue,
+    double? cachedPendingDues,
+    int? cachedFarmerCount,
+  }) {
+    return DairyTenant(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      marathiName: marathiName ?? this.marathiName,
+      location: location ?? this.location,
+      phone: phone ?? this.phone,
+      ownerName: ownerName ?? this.ownerName,
+      musterFrequency: musterFrequency ?? this.musterFrequency,
+      paymentCollectionMode:
+          paymentCollectionMode ?? this.paymentCollectionMode,
+      musterPaymentDays: musterPaymentDays ?? this.musterPaymentDays,
+      backupFrequency: backupFrequency ?? this.backupFrequency,
+      backupEmail: backupEmail ?? this.backupEmail,
+      lastBackupAt: lastBackupAt ?? this.lastBackupAt,
+      license: license ?? this.license,
+      createdAt: createdAt ?? this.createdAt,
+      feedCategories: feedCategories ?? this.feedCategories,
+      isDeleted: isDeleted ?? this.isDeleted,
+      deletedAt: deletedAt ?? this.deletedAt,
+      cachedStockValue: cachedStockValue ?? this.cachedStockValue,
+      cachedPendingDues: cachedPendingDues ?? this.cachedPendingDues,
+      cachedFarmerCount: cachedFarmerCount ?? this.cachedFarmerCount,
+    );
+  }
+
+  Map<String, dynamic> toMap() {
+    return {
+      'id': id,
+      'name': name,
+      'marathiName': marathiName,
+      'location': location,
+      'phone': phone,
+      'ownerName': ownerName,
+      'musterFrequency': musterFrequency.name,
+      'paymentCollectionMode': paymentCollectionMode.name,
+      if (musterPaymentDays.isNotEmpty) 'musterPaymentDays': musterPaymentDays,
+      'backupFrequency': backupFrequency.name,
+      if (backupEmail.isNotEmpty) 'backupEmail': backupEmail,
+      if (lastBackupAt != null)
+        'lastBackupAt': lastBackupAt!.toIso8601String(),
+      'license': license.toMap(),
+      'createdAt': createdAt.toIso8601String(),
+      if (feedCategories != null)
+        'feedCategories': feedCategories!.map((c) => c.toMap()).toList(),
+      if (isDeleted) 'isDeleted': true,
+      if (deletedAt != null) 'deletedAt': deletedAt!.toIso8601String(),
+      if (cachedStockValue != null) 'cachedStockValue': cachedStockValue,
+      if (cachedPendingDues != null) 'cachedPendingDues': cachedPendingDues,
+      if (cachedFarmerCount != null) 'cachedFarmerCount': cachedFarmerCount,
+    };
+  }
+
+  factory DairyTenant.fromMap(Map<String, dynamic> map) {
+    final rawLicense = map['license'];
+    final licenseMap = rawLicense is Map<String, dynamic>
+        ? rawLicense
+        : (rawLicense is Map
+            ? Map<String, dynamic>.from(rawLicense)
+            : <String, dynamic>{});
+    final rawCategories = map['feedCategories'];
+    final parsedCategories = rawCategories is List
+        ? rawCategories
+            .whereType<Map>()
+            .map((e) => FeedCategory.fromMap(Map<String, dynamic>.from(e)))
+            .where((c) => c.id.isNotEmpty && c.name.isNotEmpty)
+            .toList()
+        : null;
+    final rawPaymentDays = map['musterPaymentDays'];
+    final parsedPaymentDays = rawPaymentDays is List
+        ? rawPaymentDays
+            .map((e) => (e is num) ? e.toInt() : int.tryParse('$e') ?? 0)
+            .where((d) => d >= 1 && d <= 31)
+            .toList()
+        : const <int>[];
+    return DairyTenant(
+      id: (map['id'] ?? '') as String,
+      name: (map['name'] ?? '') as String,
+      marathiName: (map['marathiName'] ?? '') as String,
+      location: (map['location'] ?? '') as String,
+      phone: (map['phone'] ?? '') as String,
+      ownerName: (map['ownerName'] ?? '') as String,
+      musterFrequency: parseModelEnum(
+        MusterFrequency.values,
+        map['musterFrequency'],
+        MusterFrequency.days15,
+      ),
+      paymentCollectionMode: parseModelEnum(
+        DairyPaymentCollectionMode.values,
+        map['paymentCollectionMode'],
+        DairyPaymentCollectionMode.both,
+      ),
+      musterPaymentDays: parsedPaymentDays,
+      backupFrequency: parseModelEnum(
+        BackupFrequency.values,
+        map['backupFrequency'],
+        BackupFrequency.musterWise,
+      ),
+      backupEmail: (map['backupEmail'] ?? '') as String,
+      lastBackupAt: map['lastBackupAt'] != null
+          ? parseModelDate(map['lastBackupAt'])
+          : null,
+      license: DairyLicense.fromMap(licenseMap),
+      createdAt: parseModelDate(map['createdAt']),
+      feedCategories: parsedCategories,
+      isDeleted: map['isDeleted'] == true,
+      deletedAt: map['deletedAt'] != null
+          ? parseModelDate(map['deletedAt'])
+          : null,
+      cachedStockValue: map['cachedStockValue'] != null
+          ? parseModelDouble(map['cachedStockValue'])
+          : null,
+      cachedPendingDues: map['cachedPendingDues'] != null
+          ? parseModelDouble(map['cachedPendingDues'])
+          : null,
+      cachedFarmerCount: map['cachedFarmerCount'] != null
+          ? (map['cachedFarmerCount'] as num).toInt()
+          : null,
+    );
+  }
+}

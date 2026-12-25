@@ -1,0 +1,96 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isWithinWindow() {
+      return request.time < timestamp.date(2027, 2, 1);
+    }
+
+    function hasTenantId() {
+      return request.resource.data.tenantId is string
+          && request.resource.data.tenantId.size() > 0;
+    }
+
+    // Tenant directory (soft-deleted via isDeleted flag; Super Admin authenticated for creates/deletes)
+    match /tenants/{docId} {
+      allow read: if isWithinWindow();
+      allow create, update: if isWithinWindow()
+          && request.resource.data.name is string
+          && request.resource.data.name.size() > 0;
+      allow delete: if isWithinWindow() && request.auth != null;
+    }
+
+    // Manager accounts & Super Admin profile names (soft-deleted via isDeleted flag)
+    match /managers/{docId} {
+      allow read: if isWithinWindow();
+      allow create, update: if isWithinWindow()
+          && hasTenantId()
+          && request.resource.data.fullName is string;
+      allow delete: if isWithinWindow() && request.auth != null;
+    }
+
+    // Tenant-scoped inventory (soft-deleted via isDeleted flag)
+    match /feed_items/{docId} {
+      allow read: if isWithinWindow();
+      allow create, update: if isWithinWindow()
+          && hasTenantId()
+          && request.resource.data.nameEn is string
+          && request.resource.data.stockQty is number
+          && request.resource.data.stockQty >= 0;
+      allow delete: if false;
+    }
+
+    // Tenant-scoped farmer/member accounts (soft-deleted via isDeleted flag)
+    match /farmers/{docId} {
+      allow read: if isWithinWindow();
+      allow create, update: if isWithinWindow()
+          && hasTenantId()
+          && request.resource.data.name is string;
+      allow delete: if false;
+    }
+
+    // Tenant-scoped muster cycles (immutable history, never hard-deleted)
+    match /muster_cycles/{docId} {
+      allow read: if isWithinWindow();
+      allow create, update: if isWithinWindow() && hasTenantId();
+      allow delete: if false;
+    }
+
+    // Tenant-scoped feed issue ledger (immutable history, never hard-deleted)
+    match /feed_issues/{docId} {
+      allow read: if isWithinWindow();
+      allow create, update: if isWithinWindow()
+          && hasTenantId()
+          && request.resource.data.quantity is number
+          && request.resource.data.quantity > 0;
+      allow delete: if false;
+    }
+
+    // Tenant-scoped restock audit ledger (never hard-deleted)
+    match /restock_entries/{docId} {
+      allow read: if isWithinWindow();
+      allow create, update: if isWithinWindow()
+          && hasTenantId()
+          && request.resource.data.quantityAdded is number
+          && request.resource.data.quantityAdded > 0;
+      allow delete: if false;
+    }
+
+    // Tenant-scoped payment ledger (never hard-deleted)
+    match /payments/{docId} {
+      allow read: if isWithinWindow();
+      allow create, update: if isWithinWindow()
+          && hasTenantId()
+          && request.resource.data.amount is number
+          && request.resource.data.amount > 0;
+      allow delete: if false;
+    }
+
+    // Tenant-scoped incremental cloud backups
+    match /tenant_backups/{docId} {
+      allow read: if isWithinWindow();
+      allow create: if isWithinWindow() && hasTenantId();
+      allow update, delete: if false;
+    }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "343864033374",
+    "project_id": "dairy-management-27a57",
+    "storage_bucket": "dairy-management-27a57.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:343864033374:android:bc18c83e6bdf1b2988f4cf",
+        "android_client_info": {
+          "package_name": "com.dairyfeed.saas.dairy_feed_management"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyArgy5Rks2kqtyc_BllEoepVx4krguvRnY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
