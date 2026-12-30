@@ -300,7 +300,16 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('whatsapp_festival_msg_btn')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('festival_preset_gudhipadwa')));
+      final gudhiPreset = find.byKey(const Key('festival_preset_gudhipadwa'));
+      await tester.scrollUntilVisible(
+        gudhiPreset,
+        200,
+        scrollable: find.descendant(
+          of: find.byKey(const Key('festival_presets_horizontal_scroll')),
+          matching: find.byType(Scrollable),
+        ).first,
+      );
+      await tester.tap(gudhiPreset);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('festival_save_template_btn')));
       await tester.pumpAndSettle();

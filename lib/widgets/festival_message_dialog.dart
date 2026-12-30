@@ -62,6 +62,7 @@ enum _DialogPhase { compose, autoSending, manualQueue, summary }
 class _FestivalMessageDialogState extends State<_FestivalMessageDialog>
     with WidgetsBindingObserver {
   late final TextEditingController _msgController;
+  final ScrollController _presetScrollController = ScrollController();
   late int _delaySeconds;
   _DialogPhase _phase = _DialogPhase.compose;
   String? _errorText;
@@ -147,6 +148,7 @@ class _FestivalMessageDialogState extends State<_FestivalMessageDialog>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _cancelRequested = true;
+    _presetScrollController.dispose();
     _msgController.dispose();
     super.dispose();
   }
@@ -679,46 +681,84 @@ class _FestivalMessageDialogState extends State<_FestivalMessageDialog>
         ],
         const SizedBox(height: 12),
 
-        // Quick Festival Presets (Marathi)
-        Text(
-          strings.festivalPresetsLabel,
-          style: theme.textTheme.labelLarge?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 6,
-          runSpacing: 6,
-          children: ShareService.marathiFestivalPresets.map((preset) {
-            final label = appState.language == AppLanguage.marathi
-                ? preset.labelMr
-                : preset.labelMr;
-            final isSelected = _msgController.text.trim() == preset.template;
-            return ActionChip(
-              key: Key('festival_preset_${preset.id}'),
-              visualDensity: VisualDensity.compact,
-              backgroundColor: isSelected
-                  ? accentColor.withValues(alpha: 0.16)
-                  : scheme.surfaceContainerLow,
-              side: BorderSide(
-                color: isSelected ? accentColor : scheme.outlineVariant,
-              ),
-              label: Text(
-                label,
-                style: theme.textTheme.labelSmall?.copyWith(
+        // Quick Festival Presets (Marathi) — left-to-right scrollable bar
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                strings.festivalPresetsLabel,
+                style: theme.textTheme.labelLarge?.copyWith(
                   fontWeight: FontWeight.w700,
-                  color: isSelected ? accentColor : scheme.onSurface,
                 ),
               ),
-              onPressed: () {
-                setState(() {
-                  _msgController.text = preset.template;
-                  _errorText = null;
-                });
-              },
-            );
-          }).toList(),
+            ),
+            Text(
+              appState.language == AppLanguage.marathi
+                  ? 'स्वाइप करा →'
+                  : 'Swipe →',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+                fontSize: 10.5,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Scrollbar(
+          controller: _presetScrollController,
+          thumbVisibility: true,
+          thickness: 3.5,
+          radius: const Radius.circular(8),
+          child: SingleChildScrollView(
+            key: const Key('festival_presets_horizontal_scroll'),
+            controller: _presetScrollController,
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(
+              children: [
+                for (var i = 0;
+                    i < ShareService.marathiFestivalPresets.length;
+                    i++) ...[
+                  Builder(
+                    builder: (_) {
+                      final preset = ShareService.marathiFestivalPresets[i];
+                      final label = appState.language == AppLanguage.marathi
+                          ? preset.labelMr
+                          : preset.labelEn;
+                      final isSelected =
+                          _msgController.text.trim() == preset.template;
+                      return ActionChip(
+                        key: Key('festival_preset_${preset.id}'),
+                        visualDensity: VisualDensity.compact,
+                        backgroundColor: isSelected
+                            ? accentColor.withValues(alpha: 0.16)
+                            : scheme.surfaceContainerLow,
+                        side: BorderSide(
+                          color:
+                              isSelected ? accentColor : scheme.outlineVariant,
+                        ),
+                        label: Text(
+                          label,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: isSelected ? accentColor : scheme.onSurface,
+                          ),
+                        ),
+                        onPressed: () {
+                          setState(() {
+                            _msgController.text = preset.template;
+                            _errorText = null;
+                          });
+                        },
+                      );
+                    },
+                  ),
+                  if (i + 1 < ShareService.marathiFestivalPresets.length)
+                    const SizedBox(width: 8),
+                ],
+              ],
+            ),
+          ),
         ),
         const SizedBox(height: 12),
 

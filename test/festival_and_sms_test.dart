@@ -487,9 +487,44 @@ void main() {
       await tester.tap(find.byKey(const Key('whatsapp_festival_msg_btn')));
       await tester.pumpAndSettle();
 
-      // Pick Diwali Marathi preset, verify preview, save template
+      // Verify left-to-right horizontal festival templates bar including New Year + all 20 templates
       expect(find.byKey(const Key('festival_message_input')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('festival_preset_diwali')));
+      final presetScroll = find.byKey(const Key('festival_presets_horizontal_scroll'));
+      expect(presetScroll, findsOneWidget);
+      expect(
+        tester.widget<SingleChildScrollView>(presetScroll).scrollDirection,
+        Axis.horizontal,
+      );
+      expect(ShareService.marathiFestivalPresets.length, 20);
+      await tester.tap(find.byKey(const Key('festival_preset_new_year')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('नवीन वर्षाच्या आपणास व आपल्या परिवारास हार्दिक शुभेच्छा'), findsWidgets);
+
+      // Scroll left-to-right all the way to Christmas preset
+      final christmasPreset = find.byKey(const Key('festival_preset_christmas'));
+      await tester.scrollUntilVisible(
+        christmasPreset,
+        250,
+        scrollable: find.descendant(
+          of: presetScroll,
+          matching: find.byType(Scrollable),
+        ).first,
+      );
+      await tester.tap(christmasPreset);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('नाताळच्या हार्दिक शुभेच्छा'), findsWidgets);
+
+      // Scroll back left to Diwali preset, verify preview, save template
+      final diwaliPreset = find.byKey(const Key('festival_preset_diwali'));
+      await tester.scrollUntilVisible(
+        diwaliPreset,
+        -250,
+        scrollable: find.descendant(
+          of: presetScroll,
+          matching: find.byType(Scrollable),
+        ).first,
+      );
+      await tester.tap(diwaliPreset);
       await tester.pumpAndSettle();
       expect(find.textContaining('दीपावलीच्या हार्दिक शुभेच्छा'), findsWidgets);
       await tester.tap(find.byKey(const Key('festival_save_template_btn')));

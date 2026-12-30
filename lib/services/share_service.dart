@@ -124,6 +124,13 @@ class ShareService {
 
   static const List<FestivalPreset> marathiFestivalPresets = [
     FestivalPreset(
+      id: 'new_year',
+      labelMr: 'नवीन वर्ष',
+      labelEn: 'New Year',
+      template:
+          'नमस्कार {name},\n\nनवीन वर्षाच्या आपणास व आपल्या परिवारास हार्दिक शुभेच्छा! हे नवीन वर्ष उत्तम आरोग्य, सुख, समृद्धी आणि दुग्ध व्यवसायात भरभराट घेऊन येवो.\n\n- {dairy}',
+    ),
+    FestivalPreset(
       id: 'diwali',
       labelMr: 'दिवाळी',
       labelEn: 'Diwali',
@@ -131,18 +138,11 @@ class ShareService {
           'नमस्कार {name},\n\nआपणास व आपल्या परिवारास दीपावलीच्या हार्दिक शुभेच्छा! ही दिवाळी सुख, समृद्धी व उत्तम आरोग्य घेऊन येवो.\n\n- {dairy}',
     ),
     FestivalPreset(
-      id: 'dasara',
-      labelMr: 'दसरा',
-      labelEn: 'Dasara',
+      id: 'bhaubeej',
+      labelMr: 'भाऊबीज',
+      labelEn: 'Bhaubeej',
       template:
-          'नमस्कार {name},\n\nविजयादशमी (दसरा) च्या आपणास व आपल्या कुटुंबीयांना हार्दिक शुभेच्छा! सोन्यासारखे नाते असेच वृद्धिंगत होवो.\n\n- {dairy}',
-    ),
-    FestivalPreset(
-      id: 'gudhipadwa',
-      labelMr: 'गुढीपाडवा',
-      labelEn: 'Gudhi Padwa',
-      template:
-          'नमस्कार {name},\n\nगुढीपाडवा व मराठी नववर्षाच्या मनःपूर्वक शुभेच्छा! येणारे वर्ष भरभराटीचे व आनंदाचे जावो.\n\n- {dairy}',
+          'नमस्कार {name},\n\nभाऊबीजेच्या आपणास व आपल्या कुटुंबीयांना मनःपूर्वक शुभेच्छा! स्नेह व आपुलकीचे नाते सदैव दृढ राहो.\n\n- {dairy}',
     ),
     FestivalPreset(
       id: 'sankranti',
@@ -152,11 +152,81 @@ class ShareService {
           'नमस्कार {name},\n\nतिळगुळ घ्या, गोड गोड बोला! मकर संक्रांतीच्या आपणास व परिवारास हार्दिक शुभेच्छा.\n\n- {dairy}',
     ),
     FestivalPreset(
+      id: 'republic_day',
+      labelMr: 'प्रजासत्ताक दिन',
+      labelEn: 'Republic Day',
+      template:
+          'नमस्कार {name},\n\nप्रजासत्ताक दिनाच्या आपणास व आपल्या परिवारास हार्दिक शुभेच्छा! जय हिंद!\n\n- {dairy}',
+    ),
+    FestivalPreset(
+      id: 'shivjayanti',
+      labelMr: 'शिवजयंती',
+      labelEn: 'Shiv Jayanti',
+      template:
+          'नमस्कार {name},\n\nछत्रपती शिवाजी महाराज जयंतीच्या आपणास व आपल्या परिवारास हार्दिक शुभेच्छा! जय शिवराय!\n\n- {dairy}',
+    ),
+    FestivalPreset(
+      id: 'mahashivratri',
+      labelMr: 'महाशिवरात्री',
+      labelEn: 'Mahashivratri',
+      template:
+          'नमस्कार {name},\n\nमहाशिवरात्रीच्या आपणास व आपल्या परिवारास मंगलमय शुभेच्छा! भगवान शंकराची कृपा सदैव आपणावर राहो.\n\n- {dairy}',
+    ),
+    FestivalPreset(
       id: 'holi',
       labelMr: 'होळी',
       labelEn: 'Holi',
       template:
           'नमस्कार {name},\n\nहोळी व रंगपंचमीच्या आपणास हार्दिक शुभेच्छा! आपले जीवन आनंदाच्या रंगांनी बहरून जावो.\n\n- {dairy}',
+    ),
+    FestivalPreset(
+      id: 'gudhipadwa',
+      labelMr: 'गुढीपाडवा',
+      labelEn: 'Gudhi Padwa',
+      template:
+          'नमस्कार {name},\n\nगुढीपाडवा व मराठी नववर्षाच्या मनःपूर्वक शुभेच्छा! येणारे वर्ष भरभराटीचे व आनंदाचे जावो.\n\n- {dairy}',
+    ),
+    FestivalPreset(
+      id: 'ram_navami',
+      labelMr: 'रामनवमी',
+      labelEn: 'Ram Navami',
+      template:
+          'नमस्कार {name},\n\nरामनवमीच्या आपणास व आपल्या परिवारास मंगलमय शुभेच्छा! प्रभु श्रीरामाचे आशीर्वाद सदैव आपणासोबत राहोत.\n\n- {dairy}',
+    ),
+    FestivalPreset(
+      id: 'eid',
+      labelMr: 'ईद',
+      labelEn: 'Eid',
+      template:
+          'नमस्कार {name},\n\nईद मुबारक! आपणास व आपल्या परिवारास ईदच्या मनःपूर्वक शुभेच्छा.\n\n- {dairy}',
+    ),
+    FestivalPreset(
+      id: 'bail_pola',
+      labelMr: 'बैलपोळा',
+      labelEn: 'Bail Pola',
+      template:
+          'नमस्कार {name},\n\nशेतकरी व गोपालक बांधवांना बैलपोळ्याच्या हार्दिक शुभेच्छा! आपल्या पशुधनाचे आरोग्य उत्तम राहो व समृद्धी लाभो.\n\n- {dairy}',
+    ),
+    FestivalPreset(
+      id: 'rakshabandhan',
+      labelMr: 'रक्षाबंधन',
+      labelEn: 'Raksha Bandhan',
+      template:
+          'नमस्कार {name},\n\nरक्षाबंधनाच्या आपणास व आपल्या परिवारास मनःपूर्वक शुभेच्छा! प्रेमाचे व विश्वासाचे नाते असेच अखंड राहो.\n\n- {dairy}',
+    ),
+    FestivalPreset(
+      id: 'independence_day',
+      labelMr: 'स्वातंत्र्यदिन',
+      labelEn: 'Independence Day',
+      template:
+          'नमस्कार {name},\n\nस्वातंत्र्यदिनाच्या आपणास व आपल्या परिवारास हार्दिक शुभेच्छा! वंदे मातरम्!\n\n- {dairy}',
+    ),
+    FestivalPreset(
+      id: 'janmashtami',
+      labelMr: 'जन्माष्टमी',
+      labelEn: 'Janmashtami',
+      template:
+          'नमस्कार {name},\n\nश्रीकृष्ण जन्माष्टमी व गोपालकाल्याच्या आपणास व आपल्या परिवारास हार्दिक शुभेच्छा!\n\n- {dairy}',
     ),
     FestivalPreset(
       id: 'ganpati',
@@ -166,11 +236,25 @@ class ShareService {
           'नमस्कार {name},\n\nगणपती बाप्पा मोरया! गणेशोत्सवाच्या आपणास व आपल्या परिवारास मंगलमय शुभेच्छा.\n\n- {dairy}',
     ),
     FestivalPreset(
-      id: 'eid',
-      labelMr: 'ईद',
-      labelEn: 'Eid',
+      id: 'navratri',
+      labelMr: 'नवरात्री',
+      labelEn: 'Navratri',
       template:
-          'नमस्कार {name},\n\nईद मुबारक! आपणास व आपल्या परिवारास ईदच्या मनःपूर्वक शुभेच्छा.\n\n- {dairy}',
+          'नमस्कार {name},\n\nशारदीय नवरात्रोत्सवाच्या आपणास व आपल्या परिवारास हार्दिक शुभेच्छा! आदिशक्तीची कृपा सदैव आपणावर राहो.\n\n- {dairy}',
+    ),
+    FestivalPreset(
+      id: 'dasara',
+      labelMr: 'दसरा',
+      labelEn: 'Dasara',
+      template:
+          'नमस्कार {name},\n\nविजयादशमी (दसरा) च्या आपणास व आपल्या कुटुंबीयांना हार्दिक शुभेच्छा! सोन्यासारखे नाते असेच वृद्धिंगत होवो.\n\n- {dairy}',
+    ),
+    FestivalPreset(
+      id: 'christmas',
+      labelMr: 'नाताळ',
+      labelEn: 'Christmas',
+      template:
+          'नमस्कार {name},\n\nआपणास व आपल्या परिवारास नाताळच्या हार्दिक शुभेच्छा! हा सण आपल्या जीवनात सुख, शांती व आनंद घेऊन येवो.\n\n- {dairy}',
     ),
     FestivalPreset(
       id: 'general',
