@@ -65,6 +65,19 @@ class AppFormatters {
     return '$month ${date.year}';
   }
 
+  static String formatDateRange(
+    DateTime start,
+    DateTime end,
+    AppLanguage language,
+  ) {
+    final s = DateTime(start.year, start.month, start.day);
+    final e = DateTime(end.year, end.month, end.day);
+    if (s == e) {
+      return formatDate(s, language);
+    }
+    return '${formatDate(s, language)} – ${formatDate(e, language)}';
+  }
+
   static String formatCycleDaysBadge(MusterCycle cycle, AppLanguage language) {
     if (language == AppLanguage.english) {
       return '${cycle.startDate.day}–${cycle.endDate.day}';

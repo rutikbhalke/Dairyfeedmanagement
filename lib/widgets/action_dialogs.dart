@@ -5,7 +5,12 @@ import '../localization/formatters.dart';
 import '../models/app_preferences.dart';
 import '../models/feed_models.dart';
 import '../models/muster_models.dart';
+import '../models/tenant_models.dart';
+import '../services/native_messaging_service.dart';
+import '../services/share_service.dart';
 import '../state/app_state.dart';
+import '../theme/app_theme.dart';
+import 'animated_ui.dart';
 import 'common_widgets.dart';
 
 Future<void> showIssueFeedDialog(
@@ -38,7 +43,7 @@ class _IssueFeedDialog extends StatefulWidget {
 class _IssueFeedDialogState extends State<_IssueFeedDialog> {
   String? _farmerId;
   String? _feedId;
-  final _qtyController = TextEditingController();
+  final _qtyController = TextEditingController(text: '1');
   bool _deferToNextMuster = false;
   bool _submitted = false;
   String? _error;
@@ -183,12 +188,20 @@ class _IssueFeedDialogState extends State<_IssueFeedDialog> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text(strings.estimatedTotal),
+                      Expanded(
+                        child: Text(
+                          strings.estimatedTotal,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
                       Text(
                         AppFormatters.formatInr(estimated),
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
                           color: Theme.of(context).colorScheme.primary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                     ],
@@ -269,19 +282,322 @@ class _IssueFeedDialogState extends State<_IssueFeedDialog> {
             );
             if (!confirmed || !context.mounted) return;
 
-            final error = appState.issueFeed(
+            final res = appState.issueFeedWithReceipt(
               farmerId: _farmerId!,
               feedItemId: _feedId!,
               quantity: qty,
               deferToNextMuster: _deferToNextMuster,
             );
-            if (error == null) {
-              Navigator.of(context).pop();
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text(strings.entrySavedSuccess)),
+            if (res.error == null && res.entry != null) {
+              final entry = res.entry!;
+              final waMode = appState.whatsappSendMode;
+              final smsMode = appState.smsSendMode;
+              final tenant = appState.activeTenant;
+              final language = appState.language;
+              final updatedPending = appState
+                  .activeSummaryForMember(entry.farmerId)
+                  ?.netPendingBalance;
+              final navigator = Navigator.of(context);
+              final messenger = ScaffoldMessenger.of(context);
+              final rootCtx = navigator.context;
+              navigator.pop();
+
+              if ((waMode == WhatsAppSendMode.off &&
+                      smsMode == SmsSendMode.off) ||
+                  farmer == null) {
+                messenger.showSnackBar(
+                  SnackBar(content: Text(strings.entrySavedSuccess)),
+                );
+                return;
+              }
+
+              final receiptText = ShareService.buildFeedSaleReceiptText(
+                tenant: tenant,
+                member: farmer,
+                entry: entry,
+                updatedPendingBalance: updatedPending,
+                language: language,
+                strings: strings,
               );
+              final smsReceiptText = ShareService.buildFeedSaleReceiptText(
+                tenant: tenant,
+                member: farmer,
+                entry: entry,
+                updatedPendingBalance: updatedPending,
+                language: language,
+                strings: strings,
+                plainText: true,
+              );
+
+              final dairyDisplayName = tenant == null
+                  ? strings.appTitle
+                  : (language == AppLanguage.marathi
+                      ? tenant.marathiName
+                      : tenant.name);
+              final memberDisplayName = language == AppLanguage.marathi
+                  ? farmer.marathiName
+                  : farmer.name;
+
+              var waDirectSent = false;
+              var smsDirectSent = false;
+              final waWebhook = appState.whatsappWebhookUrl.trim().isNotEmpty
+                  ? appState.whatsappWebhookUrl.trim()
+                  : ShareService.defaultWhatsAppScriptUrl;
+              final smsWebhook = appState.smsWebhookUrl.trim().isNotEmpty
+                  ? appState.smsWebhookUrl.trim()
+                  : ShareService.defaultSmsScriptUrl;
+
+              if (waMode == WhatsAppSendMode.direct) {
+                messenger
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(content: Text(strings.entrySavedSuccess)),
+                  );
+                // On Android APK, use one-shot Accessibility auto-send:
+                // opens WhatsApp -> auto presses Send -> auto returns to DairyBook.
+                waDirectSent = await NativeMessagingService.sendWhatsAppAuto(
+                  phoneNumber: ShareService.normalizeWhatsAppPhone(farmer.phone),
+                  message: receiptText,
+                );
+                if (!waDirectSent &&
+                    ShareService.isSecureWebhookUrl(waWebhook)) {
+                  waDirectSent = await ShareService.sendReceiptViaWebhook(
+                    webhookUrl: waWebhook,
+                    phoneNumber: farmer.phone,
+                    message: receiptText,
+                    memberName: memberDisplayName,
+                    memberId: farmer.cattleGroupCode,
+                    dairyName: dairyDisplayName,
+                    totalAmount: entry.totalCost,
+                    pendingBalance: updatedPending,
+                    issuedDate: entry.issuedDate,
+                  );
+                }
+              }
+
+              if (smsMode == SmsSendMode.direct) {
+                messenger
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(content: Text(strings.entrySavedSuccess)),
+                  );
+                // On Android APK, send free silent background SMS via SIM card.
+                smsDirectSent = await NativeMessagingService.sendSmsDirect(
+                  phoneNumber: ShareService.normalizeWhatsAppPhone(farmer.phone),
+                  message: smsReceiptText,
+                );
+                if (!smsDirectSent &&
+                    ShareService.isSecureWebhookUrl(smsWebhook)) {
+                  smsDirectSent = await ShareService.sendSmsReceiptViaWebhook(
+                    webhookUrl: smsWebhook,
+                    phoneNumber: farmer.phone,
+                    message: smsReceiptText,
+                    memberName: memberDisplayName,
+                    memberId: farmer.cattleGroupCode,
+                    dairyName: dairyDisplayName,
+                    totalAmount: entry.totalCost,
+                    pendingBalance: updatedPending,
+                    issuedDate: entry.issuedDate,
+                  );
+                }
+              }
+
+              final waNeedsLaunch =
+                  waMode == WhatsAppSendMode.direct && !waDirectSent;
+              final smsNeedsLaunch =
+                  smsMode == SmsSendMode.direct && !smsDirectSent;
+              final showWaPromptBtn =
+                  waMode == WhatsAppSendMode.manual || waNeedsLaunch;
+              final showSmsPromptBtn =
+                  smsMode == SmsSendMode.manual || smsNeedsLaunch;
+              final needsPromptDialog =
+                  waMode == WhatsAppSendMode.manual ||
+                      smsMode == SmsSendMode.manual ||
+                      (waNeedsLaunch && smsNeedsLaunch);
+
+              if (!needsPromptDialog) {
+                if (waNeedsLaunch) {
+                  final launched = await ShareService.shareOnWhatsApp(
+                    message: receiptText,
+                    phoneNumber: farmer.phone,
+                  );
+                  messenger
+                    ..clearSnackBars()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          launched
+                              ? strings.whatsappOpenedToast
+                              : strings.whatsappUnavailableToast,
+                        ),
+                      ),
+                    );
+                } else if (smsNeedsLaunch) {
+                  final launched = await ShareService.openSms(
+                    message: smsReceiptText,
+                    phoneNumber: farmer.phone,
+                  );
+                  messenger
+                    ..clearSnackBars()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          launched
+                              ? strings.smsOpenedToast
+                              : strings.smsUnavailableToast,
+                        ),
+                      ),
+                    );
+                } else {
+                  final msg = (waDirectSent && smsDirectSent)
+                      ? strings.bothSentDirectlyToast
+                      : (waDirectSent
+                          ? strings.whatsappSentDirectlyToast
+                          : strings.smsSentDirectlyToast);
+                  messenger
+                    ..clearSnackBars()
+                    ..showSnackBar(SnackBar(content: Text(msg)));
+                }
+                return;
+              }
+
+              if (waDirectSent || smsDirectSent) {
+                messenger
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        waDirectSent
+                            ? strings.whatsappSentDirectlyToast
+                            : strings.smsSentDirectlyToast,
+                      ),
+                    ),
+                  );
+              }
+
+              // Manual Send mode (or dual fallback): show clean receipt prompt
+              if (rootCtx.mounted) {
+                await showDialog<void>(
+                  context: rootCtx,
+                  builder: (promptCtx) {
+                    final scheme = Theme.of(promptCtx).colorScheme;
+                    return AlertDialog(
+                      title: Row(
+                        children: [
+                          Icon(
+                            showWaPromptBtn
+                                ? Icons.chat_rounded
+                                : Icons.sms_rounded,
+                            color: showWaPromptBtn
+                                ? scheme.secondary
+                                : scheme.primary,
+                            size: 22,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              strings.whatsappReceiptTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                      content: SingleChildScrollView(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              '${language == AppLanguage.marathi ? farmer.marathiName : farmer.name} (${farmer.cattleGroupCode}) • ${farmer.phone}',
+                              style: Theme.of(promptCtx)
+                                  .textTheme
+                                  .labelLarge
+                                  ?.copyWith(fontWeight: FontWeight.bold),
+                            ),
+                            const SizedBox(height: 10),
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: scheme.surfaceContainerLow,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: scheme.outlineVariant,
+                                ),
+                              ),
+                              child: Text(
+                                showWaPromptBtn ? receiptText : smsReceiptText,
+                                style: Theme.of(promptCtx).textTheme.bodySmall,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      actionsOverflowButtonSpacing: 6,
+                      actions: [
+                        TextButton(
+                          key: const Key('manual_whatsapp_done_btn'),
+                          onPressed: () => Navigator.of(promptCtx).pop(),
+                          child: Text(strings.doneBtn),
+                        ),
+                        if (showSmsPromptBtn)
+                          OutlinedButton.icon(
+                            key: const Key('manual_send_sms_btn'),
+                            onPressed: () async {
+                              if (!showWaPromptBtn) {
+                                Navigator.of(promptCtx).pop();
+                              }
+                              final launched = await ShareService.openSms(
+                                message: smsReceiptText,
+                                phoneNumber: farmer.phone,
+                              );
+                              messenger
+                                ..hideCurrentSnackBar()
+                                ..showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      launched
+                                          ? strings.smsOpenedToast
+                                          : strings.smsUnavailableToast,
+                                    ),
+                                  ),
+                                );
+                            },
+                            icon: const Icon(Icons.sms_rounded, size: 17),
+                            label: Text(strings.sendSmsBtn),
+                          ),
+                        if (showWaPromptBtn)
+                          FilledButton.icon(
+                            key: const Key('manual_send_whatsapp_btn'),
+                            onPressed: () async {
+                              Navigator.of(promptCtx).pop();
+                              final launched =
+                                  await ShareService.shareOnWhatsApp(
+                                message: receiptText,
+                                phoneNumber: farmer.phone,
+                              );
+                              messenger
+                                ..hideCurrentSnackBar()
+                                ..showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      launched
+                                          ? strings.whatsappOpenedToast
+                                          : strings.whatsappUnavailableToast,
+                                    ),
+                                  ),
+                                );
+                            },
+                            icon: const Icon(Icons.send_rounded, size: 17),
+                            label: Text(strings.sendWhatsAppBtn),
+                          ),
+                      ],
+                    );
+                  },
+                );
+              }
             } else {
-              setState(() => _error = error);
+              setState(() => _error = res.error);
             }
           },
           child: Text(strings.saveEntry),
@@ -396,13 +712,16 @@ class _RecordPaymentDialogState extends State<_RecordPaymentDialog> {
               Text(
                 '${strings.netPendingCarryForward}: ${AppFormatters.formatInr(selectedSummary.netPendingBalance)}',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.secondary,
-                      fontWeight: FontWeight.w600,
+                      color: selectedSummary.netPendingBalance > 0
+                          ? Theme.of(context).colorScheme.tertiary
+                          : Theme.of(context).colorScheme.secondary,
+                      fontWeight: FontWeight.w700,
                     ),
               ),
             ],
             const SizedBox(height: 12),
             TextField(
+              key: const Key('payment_amount_field'),
               controller: _amountController,
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
@@ -412,6 +731,163 @@ class _RecordPaymentDialogState extends State<_RecordPaymentDialog> {
               ),
               onChanged: (_) => setState(() => _error = null),
             ),
+            if (selectedSummary != null &&
+                selectedSummary.netPendingBalance > 0) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  ActionChip(
+                    key: const Key('payment_quick_full_chip'),
+                    visualDensity: VisualDensity.compact,
+                    label: Text(
+                      '${strings.fullAmountChip} (${AppFormatters.formatInr(selectedSummary.netPendingBalance)})',
+                    ),
+                    onPressed: () {
+                      setState(() {
+                        _amountController.text = selectedSummary
+                            .netPendingBalance
+                            .round()
+                            .toString();
+                        _error = null;
+                      });
+                    },
+                  ),
+                  ActionChip(
+                    key: const Key('payment_quick_half_chip'),
+                    visualDensity: VisualDensity.compact,
+                    label: Text(strings.halfAmountChip),
+                    onPressed: () {
+                      final half =
+                          (selectedSummary.netPendingBalance / 2).round();
+                      setState(() {
+                        _amountController.text = '$half';
+                        _error = null;
+                      });
+                    },
+                  ),
+                  ActionChip(
+                    key: const Key('payment_quick_clear_chip'),
+                    visualDensity: VisualDensity.compact,
+                    label: Text(strings.clearChip),
+                    onPressed: () {
+                      setState(() {
+                        _amountController.clear();
+                        _error = null;
+                      });
+                    },
+                  ),
+                ],
+              ),
+              Builder(
+                builder: (context) {
+                  final payingNow =
+                      double.tryParse(_amountController.text.trim()) ?? 0;
+                  final remaining = (selectedSummary.netPendingBalance -
+                          payingNow)
+                      .clamp(0.0, double.infinity);
+                  final isFull = payingNow > 0 && remaining <= 0.01;
+                  final scheme = Theme.of(context).colorScheme;
+                  final boxBg = isFull
+                      ? scheme.secondaryContainer.withValues(alpha: 0.65)
+                      : scheme.tertiaryContainer.withValues(alpha: 0.65);
+                  final boxFg = isFull
+                      ? scheme.onSecondaryContainer
+                      : scheme.onTertiaryContainer;
+                  final accent =
+                      isFull ? scheme.secondary : scheme.tertiary;
+
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: AnimatedContainer(
+                      key: const Key('payment_remaining_preview'),
+                      duration: const Duration(milliseconds: 200),
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: boxBg,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: accent.withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Column(
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  strings.payingNowLabel,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .labelSmall
+                                      ?.copyWith(color: boxFg),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                AppFormatters.formatInr(
+                                  payingNow < 0 ? 0 : payingNow,
+                                ),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .labelLarge
+                                    ?.copyWith(
+                                      color: boxFg,
+                                      fontWeight: FontWeight.w700,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  isFull
+                                      ? strings.accountSettledLabel
+                                      : strings.remainingPendingLabel,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .labelMedium
+                                      ?.copyWith(
+                                        color: boxFg,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                AppFormatters.formatInr(remaining),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleSmall
+                                    ?.copyWith(
+                                      color: accent,
+                                      fontWeight: FontWeight.w800,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ],
             const SizedBox(height: 12),
             Text(
               strings.paymentModeLabel,
@@ -451,15 +927,23 @@ class _RecordPaymentDialogState extends State<_RecordPaymentDialog> {
               setState(() => _error = strings.invalidInputError);
               return;
             }
+            final prevPending = selectedSummary?.netPendingBalance ?? 0;
             final ok = appState.recordPayment(
               farmerId: _farmerId!,
               amount: amt,
               mode: _mode,
             );
             if (ok) {
+              final remainingAfter =
+                  (prevPending - amt).clamp(0.0, double.infinity);
+              final toast = prevPending > 0 && remainingAfter > 0.01
+                  ? '${strings.paymentPartialSavedToast} ${AppFormatters.formatInr(remainingAfter)}'
+                  : (prevPending > 0
+                      ? strings.paymentFullSavedToast
+                      : strings.entrySavedSuccess);
               Navigator.of(context).pop();
               ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text(strings.entrySavedSuccess)),
+                SnackBar(content: Text(toast)),
               );
             } else {
               setState(() => _error = strings.invalidInputError);
@@ -752,11 +1236,33 @@ class _AddFeedTypeDialogState extends State<_AddFeedTypeDialog> {
               controller: _rateController,
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
-              textInputAction: TextInputAction.done,
+              textInputAction: TextInputAction.next,
               decoration: InputDecoration(
                 labelText: strings.ratePerSingleGonLabel,
                 border: const OutlineInputBorder(),
                 errorText: _submitted && rateVal <= 0
+                    ? strings.invalidInputError
+                    : null,
+              ),
+              onChanged: (_) => setState(() => _error = null),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const Key('add_feed_threshold_field'),
+              controller: _thresholdController,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              textInputAction: TextInputAction.done,
+              decoration: InputDecoration(
+                labelText: strings.lowStockThresholdLabel,
+                prefixIcon: const Icon(Icons.notifications_active_outlined),
+                border: const OutlineInputBorder(),
+                helperText: strings.setAlertChipLabel,
+                errorText: _submitted &&
+                        _thresholdController.text.trim().isNotEmpty &&
+                        ((double.tryParse(_thresholdController.text.trim()) ??
+                                -1) <
+                            0)
                     ? strings.invalidInputError
                     : null,
               ),
@@ -802,13 +1308,17 @@ class _AddFeedTypeDialogState extends State<_AddFeedTypeDialog> {
             final kg = double.tryParse(_kgController.text.trim()) ?? 0;
             final rate = double.tryParse(_rateController.text.trim()) ?? 0;
             final stock = double.tryParse(_stockController.text.trim()) ?? -1;
-            const threshold = 0.0;
+            final thresholdText = _thresholdController.text.trim();
+            final threshold = thresholdText.isEmpty
+                ? 0.0
+                : (double.tryParse(thresholdText) ?? -1);
             final feedName = _nameController.text.trim();
             if (feedName.isEmpty ||
                 (categories.isNotEmpty && selectedCategory == null) ||
                 kg <= 0 ||
                 rate <= 0 ||
-                stock < 0) {
+                stock < 0 ||
+                threshold < 0) {
               setState(() {
                 _submitted = true;
                 _error = strings.invalidInputError;
@@ -1367,4 +1877,392 @@ Future<bool> _confirmDualStepAction(
     ),
   );
   return confirmed == true;
+}
+
+Future<void> showSetStockAlertDialog(BuildContext context, FeedItem feedItem) {
+  return showDialog<void>(
+    context: context,
+    builder: (_) => _SetStockAlertDialog(feedItem: feedItem),
+  );
+}
+
+class _SetStockAlertDialog extends StatefulWidget {
+  const _SetStockAlertDialog({required this.feedItem});
+
+  final FeedItem feedItem;
+
+  @override
+  State<_SetStockAlertDialog> createState() => _SetStockAlertDialogState();
+}
+
+class _SetStockAlertDialogState extends State<_SetStockAlertDialog> {
+  late final TextEditingController _controller;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(
+      text: AppFormatters.formatQty(widget.feedItem.lowStockThreshold),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final appState = context.watch<AppState>();
+    final strings = appState.strings;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final feed = widget.feedItem;
+    final feedName =
+        appState.language == AppLanguage.marathi ? feed.nameMr : feed.nameEn;
+    final parsed = double.tryParse(_controller.text.trim());
+    final previewThreshold = (parsed != null && parsed >= 0)
+        ? parsed
+        : feed.lowStockThreshold;
+    final previewIsLow = feed.stockQty <= previewThreshold;
+    final previewColors = AppTheme.stockStatusColors(
+      scheme,
+      isLowStock: previewIsLow,
+    );
+
+    return AlertDialog(
+      title: Row(
+        children: [
+          Icon(
+            Icons.notifications_active_rounded,
+            color: previewColors.barFill,
+            size: 22,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              strings.setStockAlertTitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              feedName,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${strings.remainingStock}: ${AppFormatters.formatQty(feed.stockQty)} • ${strings.peakStockPrefix} ${AppFormatters.formatQty(feed.effectiveStockCapacity)}',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('single_stock_alert_field'),
+              controller: _controller,
+              autofocus: true,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: strings.lowStockThresholdLabel,
+                prefixIcon: const Icon(Icons.notifications_outlined),
+                border: const OutlineInputBorder(),
+                errorText: _error,
+              ),
+              onChanged: (_) => setState(() => _error = null),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: previewColors.badgeBackground.withValues(alpha: 0.65),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AnimatedProgressBar(
+                    progress: feed.stockFillRatio,
+                    fillColor: previewColors.barFill,
+                    trackColor: scheme.surface.withValues(alpha: 0.8),
+                    height: 7,
+                    duration: const Duration(milliseconds: 250),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    strings.stockAlertHelpText,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: previewColors.badgeForeground,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(strings.cancel),
+        ),
+        FilledButton(
+          key: const Key('single_stock_alert_save_btn'),
+          onPressed: () {
+            final raw = _controller.text.trim();
+            final value = raw.isEmpty ? 0.0 : double.tryParse(raw);
+            if (value == null || value < 0) {
+              setState(() => _error = strings.invalidInputError);
+              return;
+            }
+            final ok = appState.updateLowStockThreshold(
+              feedItemId: feed.id,
+              lowStockThreshold: value,
+            );
+            if (ok) {
+              Navigator.of(context).pop();
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(
+                  SnackBar(content: Text(strings.stockAlertSavedToast)),
+                );
+            } else {
+              setState(() => _error = strings.invalidInputError);
+            }
+          },
+          child: Text(strings.saveEntry),
+        ),
+      ],
+    );
+  }
+}
+
+Future<void> showManageStockAlertsDialog(BuildContext context) {
+  return showDialog<void>(
+    context: context,
+    builder: (_) => const _ManageStockAlertsDialog(),
+  );
+}
+
+class _ManageStockAlertsDialog extends StatefulWidget {
+  const _ManageStockAlertsDialog();
+
+  @override
+  State<_ManageStockAlertsDialog> createState() =>
+      _ManageStockAlertsDialogState();
+}
+
+class _ManageStockAlertsDialogState extends State<_ManageStockAlertsDialog> {
+  final Map<String, TextEditingController> _controllers = {};
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    final feeds = context.read<AppState>().tenantFeeds;
+    for (final feed in feeds) {
+      _controllers[feed.id] = TextEditingController(
+        text: AppFormatters.formatQty(feed.lowStockThreshold),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    for (final c in _controllers.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final appState = context.watch<AppState>();
+    final strings = appState.strings;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final feeds = appState.tenantFeeds;
+
+    return AlertDialog(
+      title: Row(
+        children: [
+          Icon(
+            Icons.notifications_active_rounded,
+            color: AppTheme.stockStatusColors(
+              scheme,
+              isLowStock: false,
+            ).barFill,
+            size: 22,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              strings.manageStockAlertsTitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 420,
+        child: feeds.isEmpty
+            ? Text(strings.noFeedsForAlertText)
+            : SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      strings.stockAlertHelpText,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    for (final feed in feeds) ...[
+                      Builder(
+                        builder: (context) {
+                          final controller = _controllers.putIfAbsent(
+                            feed.id,
+                            () => TextEditingController(
+                              text: AppFormatters.formatQty(
+                                feed.lowStockThreshold,
+                              ),
+                            ),
+                          );
+                          final name = appState.language == AppLanguage.marathi
+                              ? feed.nameMr
+                              : feed.nameEn;
+                          final val = double.tryParse(controller.text.trim());
+                          final isLow = feed.stockQty <=
+                              ((val != null && val >= 0)
+                                  ? val
+                                  : feed.lowStockThreshold);
+                          final colors = AppTheme.stockStatusColors(
+                            scheme,
+                            isLowStock: isLow,
+                          );
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodyMedium
+                                            ?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${strings.remainingStock}: ${AppFormatters.formatQty(feed.stockQty)}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                          color: colors.text,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                SizedBox(
+                                  width: 104,
+                                  child: TextField(
+                                    key: Key('manage_alert_field_${feed.id}'),
+                                    controller: controller,
+                                    keyboardType:
+                                        const TextInputType.numberWithOptions(
+                                      decimal: true,
+                                    ),
+                                    decoration: InputDecoration(
+                                      isDense: true,
+                                      labelText: strings.alertAtPrefix,
+                                      border: const OutlineInputBorder(),
+                                    ),
+                                    onChanged: (_) =>
+                                        setState(() => _error = null),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                    if (_error != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        _error!,
+                        style: TextStyle(color: scheme.error),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(strings.cancel),
+        ),
+        if (feeds.isNotEmpty)
+          FilledButton(
+            key: const Key('manage_stock_alerts_save_btn'),
+            onPressed: () {
+              final updates = <String, double>{};
+              for (final feed in feeds) {
+                final raw = (_controllers[feed.id]?.text ?? '').trim();
+                final parsed = raw.isEmpty ? 0.0 : double.tryParse(raw);
+                if (parsed == null || parsed < 0) {
+                  setState(() => _error = strings.invalidInputError);
+                  return;
+                }
+                updates[feed.id] = parsed;
+              }
+              var allOk = true;
+              for (final entry in updates.entries) {
+                final ok = appState.updateLowStockThreshold(
+                  feedItemId: entry.key,
+                  lowStockThreshold: entry.value,
+                );
+                if (!ok) allOk = false;
+              }
+              if (allOk) {
+                Navigator.of(context).pop();
+                ScaffoldMessenger.of(context)
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(content: Text(strings.stockAlertSavedToast)),
+                  );
+              } else {
+                setState(() => _error = strings.invalidInputError);
+              }
+            },
+            child: Text(strings.saveEntry),
+          ),
+      ],
+    );
+  }
 }

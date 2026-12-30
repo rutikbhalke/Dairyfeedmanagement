@@ -4,6 +4,9 @@ import 'package:provider/provider.dart';
 import '../models/app_preferences.dart';
 import '../models/tenant_models.dart';
 import '../state/app_state.dart';
+import '../theme/app_theme.dart';
+import '../widgets/animated_ui.dart';
+import 'app_lock_screen.dart';
 import 'feed_management_screen.dart';
 import 'license_lock_screen.dart';
 import 'login_screen.dart';
@@ -11,6 +14,8 @@ import 'manager_dashboard_screen.dart';
 import 'manager_settings_screen.dart';
 import 'members_screen.dart';
 import 'muster_billing_screen.dart';
+import 'namaste_welcome_screen.dart';
+import 'notifications_screen.dart';
 import 'reports_screen.dart';
 import 'super_admin_screen.dart';
 
@@ -21,10 +26,31 @@ class AppShell extends StatefulWidget {
   State<AppShell> createState() => _AppShellState();
 }
 
-class _AppShellState extends State<AppShell> {
+class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int _managerTabIndex = 0;
   int _superAdminTabIndex = 0;
   AdminDairyFilter _superAdminDairyFilter = AdminDairyFilter.all;
+  String? _autoBackupCheckedTenantId;
+  bool _namasteShownForSession = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Do NOT lock while the app stays open in the background (also allows
+    // WhatsApp Auto-Send to return straight back to DairyBook uninterrupted).
+    // App Lock still triggers on cold start (loadPreferences) and "Lock App Now".
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -33,12 +59,49 @@ class _AppShellState extends State<AppShell> {
       _managerTabIndex = 0;
       _superAdminTabIndex = 0;
       _superAdminDairyFilter = AdminDairyFilter.all;
+      _autoBackupCheckedTenantId = null;
+      _namasteShownForSession = false;
       return const LoginScreen();
+    }
+    if (appState.isAppLocked) {
+      return const AppLockScreen();
+    }
+    final activeTenant = appState.activeTenant;
+    final disableAnims =
+        MediaQuery.maybeOf(context)?.disableAnimations ?? false;
+    if (!_namasteShownForSession) {
+      if (disableAnims) {
+        _namasteShownForSession = true;
+      } else {
+        final welcomeDairy = activeTenant == null
+            ? appState.strings.appTitle
+            : (appState.language == AppLanguage.marathi
+                ? activeTenant.marathiName
+                : activeTenant.name);
+        return NamasteWelcomeScreen(
+          language: appState.language,
+          dairyName: welcomeDairy,
+          onFinished: () {
+            if (mounted) {
+              setState(() => _namasteShownForSession = true);
+            }
+          },
+        );
+      }
+    }
+    if (activeTenant != null &&
+        _autoBackupCheckedTenantId != activeTenant.id &&
+        appState.session.role == UserRole.manager) {
+      _autoBackupCheckedTenantId = activeTenant.id;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          context.read<AppState>().runAutoBackupIfDue();
+        }
+      });
     }
 
     final strings = appState.strings;
     final scheme = Theme.of(context).colorScheme;
-    final activeTenant = appState.activeTenant;
     final isSuperAdmin = appState.session.role == UserRole.superAdmin;
     final tenantName = activeTenant == null
         ? strings.appTitle
@@ -57,22 +120,32 @@ class _AppShellState extends State<AppShell> {
             : null,
         titleSpacing: 12,
         title: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
           decoration: BoxDecoration(
-            color: scheme.primaryContainer.withValues(alpha: 0.75),
-            borderRadius: BorderRadius.circular(12),
+            color: scheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: scheme.outlineVariant.withValues(alpha: 0.9),
+            ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                isSuperAdmin
-                    ? Icons.admin_panel_settings_rounded
-                    : Icons.storefront_rounded,
-                size: 18,
-                color: scheme.primary,
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  gradient: AppTheme.heroGradient(Theme.of(context).brightness),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  isSuperAdmin
+                      ? Icons.admin_panel_settings_rounded
+                      : Icons.storefront_rounded,
+                  size: 16,
+                  color: Colors.white,
+                ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               Flexible(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -83,11 +156,9 @@ class _AppShellState extends State<AppShell> {
                         appState.adminName.trim().isNotEmpty
                             ? appState.adminName.trim()
                             : strings.roleSuperAdmin,
-                        style:
-                            Theme.of(context).textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 16,
-                                ),
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -96,7 +167,6 @@ class _AppShellState extends State<AppShell> {
                           strings.roleSuperAdmin,
                           style:
                               Theme.of(context).textTheme.labelSmall?.copyWith(
-                                    fontSize: 11,
                                     color: scheme.onSurfaceVariant,
                                   ),
                           maxLines: 1,
@@ -126,27 +196,65 @@ class _AppShellState extends State<AppShell> {
         ),
         actions: [
           Padding(
-            padding: const EdgeInsets.only(right: 4),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(50),
+            padding: const EdgeInsets.only(right: 6),
+            child: AnimatedLanguagePill(
+              label: appState.language == AppLanguage.english ? 'मराठी' : 'EN',
               onTap: () => appState.toggleLanguage(),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  color: scheme.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(50),
-                ),
-                child: Text(
-                  appState.language == AppLanguage.english ? 'मराठी' : 'EN',
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        fontWeight: FontWeight.bold,
-                        color: scheme.primary,
-                      ),
-                ),
-              ),
             ),
           ),
+          if (!isSuperAdmin && activeTenant != null) ...[
+            Builder(
+              builder: (_) {
+                final unread = appState.unreadNotificationCount;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: AnimatedPressScale(
+                    pressedScale: 0.92,
+                    child: Material(
+                      color:
+                          scheme.surfaceContainerHighest.withValues(alpha: 0.85),
+                      shape: const CircleBorder(),
+                      child: InkWell(
+                        key: const Key('appbar_notifications_btn'),
+                        customBorder: const CircleBorder(),
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const NotificationsScreen(),
+                          ),
+                        ),
+                        child: Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: scheme.primary.withValues(alpha: 0.25),
+                            ),
+                          ),
+                          child: Center(
+                            child: Badge(
+                              isLabelVisible: unread > 0,
+                              label: Text(
+                                unread > 99 ? '99+' : '$unread',
+                                style: const TextStyle(fontSize: 9),
+                              ),
+                              child: Icon(
+                                unread > 0
+                                    ? Icons.notifications_active_rounded
+                                    : Icons.notifications_outlined,
+                                size: 18,
+                                color: scheme.primary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
           IconButton(
             onPressed: () {
               Navigator.of(context).push(
@@ -185,7 +293,27 @@ class _AppShellState extends State<AppShell> {
                 ],
               ),
             Expanded(
-              child: _buildBody(appState, isSuperAdmin, activeTenant),
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 260),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, 0.025),
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: child,
+                  ),
+                ),
+                child: KeyedSubtree(
+                  key: ValueKey(
+                    '${isSuperAdmin ? 'admin' : 'mgr'}_${isSuperAdmin ? _superAdminTabIndex : _managerTabIndex}_${appState.isLicenseLocked}_${appState.isManagerAccessDisabled}',
+                  ),
+                  child: _buildBody(appState, isSuperAdmin, activeTenant),
+                ),
+              ),
             ),
           ],
         ),

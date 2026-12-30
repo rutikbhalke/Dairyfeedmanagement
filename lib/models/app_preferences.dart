@@ -10,6 +10,34 @@ enum AppLanguage {
   final String displayLabel;
 }
 
+enum AppThemePreset {
+  // Standard single-family colors
+  skyBlue,
+  emerald,
+  royalIndigo,
+  berryRose,
+  sunsetAmber,
+  forestGreen,
+  // Mix / dual-tone gradient colors
+  oceanTeal,
+  purpleCyan,
+  mangoBerry,
+  midnightGold,
+  emeraldLime,
+  plumRose;
+
+  bool get isMix => switch (this) {
+        AppThemePreset.oceanTeal ||
+        AppThemePreset.purpleCyan ||
+        AppThemePreset.mangoBerry ||
+        AppThemePreset.midnightGold ||
+        AppThemePreset.emeraldLime ||
+        AppThemePreset.plumRose =>
+          true,
+        _ => false,
+      };
+}
+
 class UserSession {
   const UserSession({
     this.isAuthenticated = false,
@@ -18,6 +46,7 @@ class UserSession {
     required this.activeTenantId,
     this.activeManagerId,
     this.userEmail,
+    this.sessionPasswordVersion,
   }) : loginRole = loginRole ?? role;
 
   final bool isAuthenticated;
@@ -26,6 +55,7 @@ class UserSession {
   final String activeTenantId;
   final String? activeManagerId;
   final String? userEmail;
+  final int? sessionPasswordVersion;
 
   UserSession copyWith({
     bool? isAuthenticated,
@@ -34,8 +64,10 @@ class UserSession {
     String? activeTenantId,
     String? activeManagerId,
     String? userEmail,
+    int? sessionPasswordVersion,
     bool clearManager = false,
     bool clearUserEmail = false,
+    bool clearPasswordVersion = false,
   }) {
     return UserSession(
       isAuthenticated: isAuthenticated ?? this.isAuthenticated,
@@ -45,6 +77,9 @@ class UserSession {
       activeManagerId:
           clearManager ? null : (activeManagerId ?? this.activeManagerId),
       userEmail: clearUserEmail ? null : (userEmail ?? this.userEmail),
+      sessionPasswordVersion: clearPasswordVersion
+          ? null
+          : (sessionPasswordVersion ?? this.sessionPasswordVersion),
     );
   }
 }

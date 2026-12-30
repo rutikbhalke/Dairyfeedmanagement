@@ -1,5 +1,10 @@
 import 'dart:convert';
 import 'dart:js_interop';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
+
+import '../models/backup_models.dart';
 
 @JS('navigator')
 external JSObject? get _navigator;
@@ -63,17 +68,46 @@ Future<bool> exportBackupFile({
   required String filename,
   required String title,
 }) async {
-  final bytes = utf8.encode(jsonContent).toJS;
+  final bytes = Uint8List.fromList(utf8.encode(jsonContent));
+  final saved = await writeVerifiedTempBackupFile(
+    bytes: bytes,
+    filename: filename,
+    createdAt: DateTime.now(),
+  );
+  if (saved == null) return false;
+  return shareTempBackupFile(file: saved, title: title);
+}
+
+Future<LocalBackupFileResult?> writeVerifiedTempBackupFile({
+  required Uint8List bytes,
+  required String filename,
+  required DateTime createdAt,
+}) async {
+  if (bytes.isEmpty) return null;
+  final safeName = filename.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+  return LocalBackupFileResult(
+    filename: safeName,
+    bytes: bytes,
+    sizeBytes: bytes.length,
+    createdAt: createdAt,
+  );
+}
+
+Future<bool> shareTempBackupFile({
+  required LocalBackupFileResult file,
+  required String title,
+}) async {
+  final jsBytes = file.bytes.toJS;
   try {
     final navObj = _navigator;
     if (navObj != null) {
       final nav = _JSNavigator(navObj);
-      final file = _JSFile(
-        [bytes].toJS,
-        filename,
-        _JSFileOptions(type: 'application/json'),
+      final jsFile = _JSFile(
+        [jsBytes].toJS,
+        file.filename,
+        _JSFileOptions(type: 'application/json;charset=utf-8'),
       );
-      final data = _ShareData(files: [file].toJS, title: title);
+      final data = _ShareData(files: [jsFile].toJS, title: title);
       if (nav.canShare(data)) {
         await nav.share(data).toDart;
         return true;
@@ -84,15 +118,37 @@ Future<bool> exportBackupFile({
   }
 
   try {
-    final blob = _JSBlob([bytes].toJS, _JSFileOptions(type: 'application/json'));
+    final blob = _JSBlob(
+      [jsBytes].toJS,
+      _JSFileOptions(type: 'application/json;charset=utf-8'),
+    );
     final objectUrl = _url.createObjectURL(blob);
     final anchor = _document.createElement('a')
       ..href = objectUrl
-      ..download = filename;
+      ..download = file.filename;
     anchor.click();
     _url.revokeObjectURL(objectUrl);
     return true;
   } catch (_) {
     return false;
+  }
+}
+
+Future<PickedBackupFile?> pickBackupJsonFile() async {
+  try {
+    final picked = await FilePicker.pickFile(
+      dialogTitle: 'Select DairyBook Backup (.json)',
+      type: FileType.custom,
+      allowedExtensions: const ['json'],
+    );
+    if (picked == null) return null;
+    final bytes = await picked.readAsBytes();
+    return PickedBackupFile(
+      filename: picked.name,
+      bytes: bytes,
+      sizeBytes: bytes.length,
+    );
+  } catch (_) {
+    return null;
   }
 }

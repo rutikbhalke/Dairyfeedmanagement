@@ -1,14 +1,24 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../localization/formatters.dart';
 import '../models/app_preferences.dart';
+import '../models/feed_models.dart';
 import '../models/muster_models.dart';
-import '../services/share_service.dart';
 import '../state/app_state.dart';
-import '../widgets/action_dialogs.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/member_bags_details_dialog.dart';
+import '../widgets/muster_settlement_preview_dialog.dart';
+import '../widgets/period_picker_dialog.dart';
 
+/// Clean, uncluttered Muster Cutting & Settlement screen supporting:
+/// - Unified Muster / Date-to-Date period picker
+/// - Bag-wise OR Money-wise cutting (controlled from Settings)
+/// - Live mini-dashboard (Total Taken / Cutting Now / Pending)
+/// - Member list with strictly clamped cut controls
+/// - Sticky final totals + Preview & Confirm Tick -> Save -> Print/Share A4
 class MusterBillingScreen extends StatefulWidget {
   const MusterBillingScreen({super.key});
 
@@ -17,427 +27,227 @@ class MusterBillingScreen extends StatefulWidget {
 }
 
 class _MusterBillingScreenState extends State<MusterBillingScreen> {
-  String? _selectedMonthKey;
-
-  String _monthKey(DateTime date) =>
-      '${date.year}-${date.month.toString().padLeft(2, '0')}';
+  final _searchController = TextEditingController();
+  final Map<String, TextEditingController> _inputControllers = {};
+  final Map<String, double> _cutValueByFarmer = {};
+  final Map<String, Map<String, double>> _selectedIssueCutsByFarmer = {};
+  String _query = '';
+  bool _isCustomDateRange = false;
+  DateTime? _customStart;
+  DateTime? _customEnd;
+  String? _lastPeriodKey;
 
   @override
-  Widget build(BuildContext context) {
-    final appState = context.watch<AppState>();
-    final strings = appState.strings;
-    final scheme = Theme.of(context).colorScheme;
-    final allCycles = appState.reportAvailableMusterCycles;
-    final selectedCycle = appState.selectedCycle;
-    final totals = appState.selectedCycleTotals;
-    final summaries = appState.farmerMusterSummaries;
-
-    // Collect distinct months (newest first) for month-wise muster browsing
-    final monthEntries = <String, DateTime>{};
-    for (final c in allCycles) {
-      final key = _monthKey(c.startDate);
-      monthEntries.putIfAbsent(key, () => DateTime(c.startDate.year, c.startDate.month));
+  void dispose() {
+    _searchController.dispose();
+    for (final c in _inputControllers.values) {
+      c.dispose();
     }
-    final activeMonthKey =
-        (_selectedMonthKey != null && monthEntries.containsKey(_selectedMonthKey))
-            ? _selectedMonthKey
-            : null;
-    final visibleCycles = activeMonthKey == null
-        ? allCycles
-        : allCycles.where((c) => _monthKey(c.startDate) == activeMonthKey).toList();
+    super.dispose();
+  }
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        SectionHeader(
-          title: strings.musterLedgerTitleFor(appState.activeMusterFrequency),
-        ),
-        if (monthEntries.length > 1) ...[
-          const SizedBox(height: 8),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: FilterChip(
-                    label: Text(strings.allFeedsFilter),
-                    selected: activeMonthKey == null,
-                    onSelected: (_) => setState(() => _selectedMonthKey = null),
-                  ),
-                ),
-                ...monthEntries.entries.map((entry) {
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: FilterChip(
-                      label: Text(
-                        AppFormatters.formatMonthYear(
-                          entry.value,
-                          appState.language,
-                        ),
-                      ),
-                      selected: activeMonthKey == entry.key,
-                      onSelected: (_) {
-                        setState(() => _selectedMonthKey = entry.key);
-                        final firstInMonth = allCycles
-                            .where((c) => _monthKey(c.startDate) == entry.key)
-                            .firstOrNull;
-                        if (firstInMonth != null) {
-                          appState.selectMusterCycle(firstInMonth.id);
-                        }
-                      },
-                    ),
-                  );
-                }),
-              ],
-            ),
-          ),
-        ],
-        const SizedBox(height: 10),
-        if (visibleCycles.isNotEmpty) ...[
-          Row(
-            children: [
-              Expanded(
-                child: SearchableDropdownField<String>(
-                  key: const Key('muster_cycle_switcher'),
-                  value: selectedCycle?.id,
-                  labelText: strings.changeMusterLabel,
-                  prefixIcon: const Icon(Icons.calendar_month_rounded),
-                  searchHintText: strings.searchDropdownHint,
-                  noResultsText: strings.noSearchResultsText,
-                  items: visibleCycles.map((cycle) {
-                    final range =
-                        AppFormatters.formatMusterRange(cycle, appState.language);
-                    final status = strings.musterStatusLabel(cycle.status);
-                    return SearchableDropdownItem(
-                      value: cycle.id,
-                      label: '$range ($status)',
-                    );
-                  }).toList(),
-                  onChanged: (cycleId) {
-                    if (cycleId != null) {
-                      appState.selectMusterCycle(cycleId);
-                    }
-                  },
-                ),
-              ),
-              if (visibleCycles.length > 1 && selectedCycle != null) ...[
-                const SizedBox(width: 6),
-                IconButton.outlined(
-                  key: const Key('muster_prev_btn'),
-                  tooltip: strings.selectMusterCycle,
-                  icon: const Icon(Icons.chevron_left_rounded),
-                  onPressed: () {
-                    final idx = visibleCycles.indexWhere(
-                      (c) => c.id == selectedCycle.id,
-                    );
-                    if (idx >= 0 && idx + 1 < visibleCycles.length) {
-                      appState.selectMusterCycle(visibleCycles[idx + 1].id);
-                    }
-                  },
-                ),
-                const SizedBox(width: 4),
-                IconButton.outlined(
-                  key: const Key('muster_next_btn'),
-                  tooltip: strings.selectMusterCycle,
-                  icon: const Icon(Icons.chevron_right_rounded),
-                  onPressed: () {
-                    final idx = visibleCycles.indexWhere(
-                      (c) => c.id == selectedCycle.id,
-                    );
-                    if (idx > 0) {
-                      appState.selectMusterCycle(visibleCycles[idx - 1].id);
-                    }
-                  },
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: 10),
-        ],
-        if (visibleCycles.length > 1)
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: visibleCycles.map((cycle) {
-                final isSelected = cycle.id == selectedCycle?.id;
-                final range = AppFormatters.formatMusterRange(cycle, appState.language);
-                final status = strings.musterStatusLabel(cycle.status);
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    avatar: Icon(
-                      cycle.status == MusterStatus.active
-                          ? Icons.calendar_today_rounded
-                          : Icons.check_circle_rounded,
-                      size: 16,
-                    ),
-                    label: Text('$range ($status)'),
-                    selected: isSelected,
-                    onSelected: (_) => appState.selectMusterCycle(cycle.id),
-                  ),
-                );
-              }).toList(),
-            ),
-          ),
-        const SizedBox(height: 12),
-        if (selectedCycle != null && totals != null)
-          Card(
-            color: scheme.surfaceContainerHighest.withValues(alpha: 0.65),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          AppFormatters.formatMusterRange(
-                            selectedCycle,
-                            appState.language,
-                          ),
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleLarge
-                              ?.copyWith(fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                      StatusPill(
-                        text:
-                            '${AppFormatters.formatCycleDaysBadge(selectedCycle, appState.language)} • ${strings.musterStatusLabel(selectedCycle.status)}',
-                        backgroundColor: selectedCycle.status == MusterStatus.active
-                            ? scheme.primaryContainer
-                            : scheme.secondaryContainer,
-                        foregroundColor: selectedCycle.status == MusterStatus.active
-                            ? scheme.onPrimaryContainer
-                            : scheme.onSecondaryContainer,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: SummaryStatItem(
-                          label: strings.openingCarryForward,
-                          value: AppFormatters.formatInr(
-                            totals.totalOpeningCarryForward,
-                          ),
-                        ),
-                      ),
-                      Expanded(
-                        child: SummaryStatItem(
-                          label: strings.feedTakenInCycle,
-                          value: AppFormatters.formatInr(
-                            totals.totalFeedIssuedAmount,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: SummaryStatItem(
-                          label: strings.paymentsReceived,
-                          value: AppFormatters.formatInr(
-                            totals.totalPaymentsReceived,
-                          ),
-                          valueColor: scheme.primary,
-                        ),
-                      ),
-                      Expanded(
-                        child: SummaryStatItem(
-                          label: strings.netPendingCarryForward,
-                          value: AppFormatters.formatInr(
-                            totals.totalNetPendingBalance,
-                          ),
-                          valueColor: scheme.secondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (selectedCycle.status == MusterStatus.active) ...[
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton(
-                        onPressed: () => _confirmSettleCycle(context),
-                        child: Text(
-                          strings.settleAndStartNextCycleFor(
-                            appState.activeMusterFrequency,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            if (!appState.isMilkBillDeductionOnly) ...[
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: () => showRecordPaymentDialog(context),
-                  icon: const Icon(Icons.payments_rounded, size: 18),
-                  label: Text(
-                    strings.recordPaymentAction,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-            ],
-            Expanded(
-              child: FilledButton.tonalIcon(
-                onPressed: () => showAddFarmerDialog(context),
-                icon: const Icon(Icons.person_add_rounded, size: 18),
-                label: Text(
-                  strings.addFarmerAction,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        ...summaries.map((summary) {
-          final farmerName = appState.language == AppLanguage.marathi
-              ? summary.farmer.marathiName
-              : summary.farmer.name;
-          final isCleared = summary.netPendingBalance <= 0;
+  double _round2(double v) => (v * 100).roundToDouble() / 100;
 
-          return Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                farmerName,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleMedium
-                                    ?.copyWith(fontWeight: FontWeight.bold),
-                              ),
-                              Text(
-                                '${summary.farmer.cattleGroupCode} • ${summary.farmer.phone}',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
-                                    ?.copyWith(color: scheme.onSurfaceVariant),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        StatusPill(
-                          text: isCleared
-                              ? strings.settledBadge
-                              : AppFormatters.formatInr(
-                                  summary.netPendingBalance,
-                                ),
-                          backgroundColor: isCleared
-                              ? scheme.primaryContainer
-                              : scheme.secondaryContainer,
-                          foregroundColor: isCleared
-                              ? scheme.onPrimaryContainer
-                              : scheme.onSecondaryContainer,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Divider(color: scheme.outline.withValues(alpha: 0.35)),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: SummaryStatItem(
-                            label: strings.openingCarryForward,
-                            value: AppFormatters.formatInr(
-                              summary.openingCarryForward,
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: SummaryStatItem(
-                            label: strings.feedTakenInCycle,
-                            value: AppFormatters.formatInr(
-                              summary.feedTakenAmount,
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: SummaryStatItem(
-                            label: strings.paymentsReceived,
-                            value: AppFormatters.formatInr(
-                              summary.paymentsReceived,
-                            ),
-                            valueColor: scheme.primary,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => _showFarmerHishobSheet(
-                              context,
-                              summary.farmer.id,
-                            ),
-                            icon: const Icon(Icons.receipt_rounded, size: 16),
-                            label: Text(
-                              strings.viewDetailedHishob,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ),
-                        if (!appState.isMilkBillDeductionOnly) ...[
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: FilledButton.tonal(
-                              onPressed: () => showRecordPaymentDialog(
-                                context,
-                                preselectedFarmerId: summary.farmer.id,
-                              ),
-                              child: Text(
-                                strings.recordPaymentAction,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        }),
-      ],
+  String _formatEditable(double v) {
+    if ((v - v.roundToDouble()).abs() < 0.005) return '${v.round()}';
+    return v.toStringAsFixed(1);
+  }
+
+  /// Builds an oldest-first (FIFO) per-issue cut map covering [bagsToCut],
+  /// breaking same-timestamp ties deterministically by ID.
+  Map<String, double> _fifoIssueCuts(
+    List<FeedIssueEntry> entries,
+    double bagsToCut,
+  ) {
+    final result = <String, double>{};
+    if (bagsToCut <= 0.001) return result;
+    final sorted = List<FeedIssueEntry>.from(entries)
+      ..sort((a, b) {
+        final cmp = a.issuedDate.compareTo(b.issuedDate);
+        return cmp != 0 ? cmp : a.id.compareTo(b.id);
+      });
+    var remaining = bagsToCut;
+    for (final e in sorted) {
+      if (remaining <= 0.001) break;
+      final avail = e.remainingUnsettledQty;
+      if (avail <= 0.001) continue;
+      final take = math.min(remaining, avail);
+      result[e.id] = take;
+      remaining -= take;
+    }
+    return result;
+  }
+
+  /// Calculates exact rupee total for an explicit per-issue cut map using
+  /// each bag's original rate.
+  double _costForExplicitCuts(
+    List<FeedIssueEntry> entries,
+    Map<String, double> issueCuts,
+  ) {
+    var cost = 0.0;
+    for (final e in entries) {
+      final qty = (issueCuts[e.id] ?? 0.0).clamp(0.0, e.remainingUnsettledQty);
+      if (qty <= 0.001) continue;
+      final unitAmt = e.quantity > 0 ? e.totalCost / e.quantity : e.unitPrice;
+      cost += qty * unitAmt;
+    }
+    return _round2(cost);
+  }
+
+  /// Calculates FIFO rupee cost of cutting [bagsToCut] from unsettled [entries].
+  double _costForCutBags(List<FeedIssueEntry> entries, double bagsToCut) {
+    return _costForExplicitCuts(entries, _fifoIssueCuts(entries, bagsToCut));
+  }
+
+  /// Builds an oldest-first per-issue cut map covering [moneyToCut].
+  Map<String, double> _fifoMoneyIssueCuts(
+    List<FeedIssueEntry> entries,
+    double moneyToCut,
+  ) {
+    final result = <String, double>{};
+    if (moneyToCut <= 0.01) return result;
+    final sorted = List<FeedIssueEntry>.from(entries)
+      ..sort((a, b) {
+        final cmp = a.issuedDate.compareTo(b.issuedDate);
+        return cmp != 0 ? cmp : a.id.compareTo(b.id);
+      });
+    var remaining = moneyToCut;
+    for (final e in sorted) {
+      if (remaining <= 0.01) break;
+      final availAmt = e.remainingUnsettledAmount;
+      if (availAmt <= 0.001) continue;
+      final takeAmt = math.min(remaining, availAmt);
+      final takeQty = e.remainingUnsettledQty * (takeAmt / availAmt);
+      if (takeQty > 0.001) {
+        result[e.id] = takeQty;
+      }
+      remaining -= takeAmt;
+    }
+    return result;
+  }
+
+  /// Calculates equivalent bags covered when cutting [moneyToCut] oldest-first.
+  double _bagsForCutMoney(List<FeedIssueEntry> entries, double moneyToCut) {
+    final map = _fifoMoneyIssueCuts(entries, moneyToCut);
+    return _round2(map.values.fold<double>(0.0, (s, v) => s + v));
+  }
+
+  List<_MemberCuttingData> _buildMemberData({
+    required AppState appState,
+    required DateTime startDay,
+    required DateTime endDay,
+    required MusterCycle? selectedCycle,
+  }) {
+    final result = <_MemberCuttingData>[];
+    final tenantId = appState.activeTenant?.id ?? '';
+    final allIssues = appState.repository.snapshot.feedIssues
+        .where((i) => i.tenantId == tenantId && !i.isFullySettled)
+        .toList();
+
+    for (final farmer in appState.tenantFarmers) {
+      final matchedIssues = allIssues.where((i) {
+        if (i.farmerId != farmer.id) return false;
+        if (_isCustomDateRange) {
+          return !i.issuedDate.isBefore(startDay) &&
+              !i.issuedDate.isAfter(endDay);
+        }
+        final inDates = !i.issuedDate.isBefore(startDay) &&
+            !i.issuedDate.isAfter(endDay);
+        final inCycle =
+            selectedCycle != null && i.musterCycleId == selectedCycle.id;
+        return inDates || inCycle;
+      }).toList()
+        ..sort((a, b) {
+          final cmp = a.issuedDate.compareTo(b.issuedDate);
+          return cmp != 0 ? cmp : a.id.compareTo(b.id);
+        });
+
+      // Muster-only fallback: if a member has no unsettled bags inside the
+      // selected period, show their earlier pending unsettled bags instead.
+      final isPendingFallback = matchedIssues.isEmpty;
+      final effectiveIssues = isPendingFallback
+          ? (allIssues.where((i) => i.farmerId == farmer.id).toList()
+            ..sort((a, b) {
+              final cmp = a.issuedDate.compareTo(b.issuedDate);
+              return cmp != 0 ? cmp : a.id.compareTo(b.id);
+            }))
+          : matchedIssues;
+
+      final totalBags = effectiveIssues.fold<double>(
+        0.0,
+        (sum, e) => sum + e.remainingUnsettledQty,
+      );
+      final totalAmount = _round2(
+        effectiveIssues.fold<double>(
+          0.0,
+          (sum, e) => sum + e.remainingUnsettledAmount,
+        ),
+      );
+      if (totalBags <= 0.001 && totalAmount <= 0.01) continue;
+
+      result.add(
+        _MemberCuttingData(
+          farmer: farmer,
+          unsettledEntries: effectiveIssues,
+          totalBags: totalBags,
+          totalAmount: totalAmount,
+          isPendingFallback: isPendingFallback,
+        ),
+      );
+    }
+    return result;
+  }
+
+  void _syncDefaultsIfPeriodChanged(
+    String periodKey,
+    List<_MemberCuttingData> members,
+    MusterCuttingMode cuttingMode,
+  ) {
+    if (_lastPeriodKey == periodKey) return;
+    _lastPeriodKey = periodKey;
+    _cutValueByFarmer.clear();
+    _selectedIssueCutsByFarmer.clear();
+    for (final m in members) {
+      final def = cuttingMode == MusterCuttingMode.bagWise
+          ? m.totalBags
+          : m.totalAmount;
+      _cutValueByFarmer[m.farmer.id] = def;
+      _inputControllers
+          .putIfAbsent(m.farmer.id, () => TextEditingController())
+          .text = _formatEditable(def);
+    }
+  }
+
+  Future<void> _openUnifiedPicker(
+    BuildContext context,
+    AppState appState,
+    DateTime startDate,
+    DateTime endDate,
+  ) async {
+    final selection = await showReportPeriodPicker(
+      context: context,
+      cycles: appState.reportAvailableMusterCycles,
+      selectedCycleId: appState.selectedCycle?.id,
+      initialStartDate: startDate,
+      initialEndDate: endDate,
+      today: appState.currentDate,
+      language: appState.language,
+      strings: appState.strings,
+      startOnDateRange: _isCustomDateRange,
     );
+    if (selection == null || !mounted) return;
+    setState(() {
+      switch (selection) {
+        case MusterCycleSelection(:final cycleId):
+          _isCustomDateRange = false;
+          appState.selectMusterCycle(cycleId);
+        case CustomDateRangeSelection(:final startDate, :final endDate):
+          _isCustomDateRange = true;
+          _customStart = startDate;
+          _customEnd = endDate;
+      }
+      _lastPeriodKey = null;
+    });
   }
 
   Future<void> _confirmSettleCycle(BuildContext context) async {
@@ -463,355 +273,922 @@ class _MusterBillingScreenState extends State<MusterBillingScreen> {
     );
     if (confirmed == true && context.mounted) {
       appState.settleAndStartNextCycle();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(strings.cycleSettledSuccess)),
-      );
+      setState(() {
+        _isCustomDateRange = false;
+        _lastPeriodKey = null;
+      });
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(strings.cycleSettledSuccessFor(frequency))),
+        );
     }
   }
-
-  void _showFarmerHishobSheet(BuildContext context, String farmerId) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => _FarmerHishobSheet(farmerId: farmerId),
-    );
-  }
-}
-
-class _FarmerHishobSheet extends StatelessWidget {
-  const _FarmerHishobSheet({required this.farmerId});
-
-  final String farmerId;
 
   @override
   Widget build(BuildContext context) {
     final appState = context.watch<AppState>();
     final strings = appState.strings;
-    final scheme = Theme.of(context).colorScheme;
-    final cycle = appState.selectedCycle;
-    final summary = appState.farmerMusterSummaries
-        .where((s) => s.farmer.id == farmerId)
-        .firstOrNull;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isMr = appState.language == AppLanguage.marathi;
+    final cuttingMode = appState.activeCuttingMode;
+    final isBagWise = cuttingMode == MusterCuttingMode.bagWise;
+    final visibleCycles = appState.reportAvailableMusterCycles;
+    final selectedCycle = appState.selectedCycle;
 
-    if (summary == null) {
-      return const SizedBox.shrink();
+    final startDay = _isCustomDateRange && _customStart != null
+        ? DateTime(_customStart!.year, _customStart!.month, _customStart!.day)
+        : (selectedCycle != null
+            ? DateTime(
+                selectedCycle.startDate.year,
+                selectedCycle.startDate.month,
+                selectedCycle.startDate.day,
+              )
+            : DateTime(
+                appState.currentDate.year,
+                appState.currentDate.month,
+                1,
+              ));
+    final endBase = _isCustomDateRange && _customEnd != null
+        ? _customEnd!
+        : (selectedCycle?.endDate ?? appState.currentDate);
+    final endDay = DateTime(endBase.year, endBase.month, endBase.day, 23, 59, 59, 999);
+
+    final periodLabel = _isCustomDateRange
+        ? AppFormatters.formatDateRange(startDay, endBase, appState.language)
+        : (selectedCycle != null
+            ? AppFormatters.formatMusterRange(selectedCycle, appState.language)
+            : '-');
+    final periodKey =
+        '${_isCustomDateRange ? 'date' : 'cycle'}_${startDay.toIso8601String()}_${endBase.toIso8601String()}_${cuttingMode.name}';
+
+    final allMembers = _buildMemberData(
+      appState: appState,
+      startDay: startDay,
+      endDay: endDay,
+      selectedCycle: selectedCycle,
+    );
+    _syncDefaultsIfPeriodChanged(periodKey, allMembers, cuttingMode);
+
+    final filteredMembers = _query.isEmpty
+        ? allMembers
+        : allMembers.where((m) {
+            final q = _query.toLowerCase();
+            return m.farmer.name.toLowerCase().contains(q) ||
+                m.farmer.marathiName.toLowerCase().contains(q) ||
+                m.farmer.cattleGroupCode.toLowerCase().contains(q) ||
+                m.farmer.phone.toLowerCase().contains(q);
+          }).toList();
+
+    // Compute live totals across all unsettled members
+    var grandTotalBags = 0.0;
+    var grandTotalAmt = 0.0;
+    var grandCutBags = 0.0;
+    var grandCutAmt = 0.0;
+    var grandPendingBags = 0.0;
+    var grandPendingAmt = 0.0;
+    var membersWithCut = 0;
+    final previewLines = <MusterSettlementMemberLine>[];
+
+    for (final m in allMembers) {
+      final explicitCuts = _selectedIssueCutsByFarmer[m.farmer.id];
+      final rawVal = _cutValueByFarmer[m.farmer.id] ?? 0.0;
+      double cutBags;
+      double cutAmt;
+      if (explicitCuts != null) {
+        cutBags = explicitCuts.values.fold<double>(0.0, (s, v) => s + v);
+        cutAmt = _costForExplicitCuts(m.unsettledEntries, explicitCuts);
+      } else if (isBagWise) {
+        cutBags = rawVal.clamp(0.0, m.totalBags);
+        cutAmt = _costForCutBags(m.unsettledEntries, cutBags);
+      } else {
+        cutAmt = rawVal.clamp(0.0, m.totalAmount);
+        cutBags = _bagsForCutMoney(m.unsettledEntries, cutAmt);
+      }
+      final pendBags = (m.totalBags - cutBags).clamp(0.0, m.totalBags);
+      final pendAmt = _round2((m.totalAmount - cutAmt).clamp(0.0, m.totalAmount));
+
+      grandTotalBags += m.totalBags;
+      grandTotalAmt += m.totalAmount;
+      grandCutBags += cutBags;
+      grandCutAmt += cutAmt;
+      grandPendingBags += pendBags;
+      grandPendingAmt += pendAmt;
+      if (cutBags > 0.001 || cutAmt > 0.01) membersWithCut++;
+
+      final resolvedIssueCuts = explicitCuts ??
+          (m.isPendingFallback && (cutBags > 0.001 || cutAmt > 0.01)
+              ? (isBagWise
+                  ? _fifoIssueCuts(m.unsettledEntries, cutBags)
+                  : _fifoMoneyIssueCuts(m.unsettledEntries, cutAmt))
+              : const <String, double>{});
+
+      previewLines.add(
+        MusterSettlementMemberLine(
+          farmerId: m.farmer.id,
+          farmerNameEn: m.farmer.name,
+          farmerNameMr: m.farmer.marathiName,
+          memberCode: m.farmer.cattleGroupCode,
+          totalBags: m.totalBags,
+          totalAmount: m.totalAmount,
+          cutBags: cutBags,
+          cutAmount: cutAmt,
+          pendingBags: pendBags,
+          pendingAmount: pendAmt,
+          selectedIssueCuts: resolvedIssueCuts,
+        ),
+      );
     }
 
-    final farmerName = appState.language == AppLanguage.marathi
-        ? summary.farmer.marathiName
-        : summary.farmer.name;
-    final cycleRange = cycle != null
-        ? AppFormatters.formatMusterRange(cycle, appState.language)
-        : '';
+    final selectedIndex = selectedCycle == null
+        ? -1
+        : visibleCycles.indexWhere((c) => c.id == selectedCycle.id);
+    final canGoPrev =
+        !_isCustomDateRange && selectedIndex >= 0 && selectedIndex + 1 < visibleCycles.length;
+    final canGoNext = !_isCustomDateRange && selectedIndex > 0;
+    final bagsWord = isMr ? 'बॅग' : 'Bags';
 
-    final totalBags = summary.issueEntries.fold<double>(
-      0.0,
-      (sum, e) => sum + e.quantity,
-    );
-    final deferredTotal = summary.issueEntries
-        .where((e) => e.deferToNextMuster)
-        .fold<double>(0.0, (sum, e) => sum + e.totalCost);
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
+    return Column(
+      children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      strings.detailedHishobTitle,
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                            color: scheme.primary,
-                          ),
+              Row(
+                children: [
+                  Expanded(
+                    child: SectionHeader(
+                      title: strings.musterLedgerTitleFor(
+                        appState.activeMusterFrequency,
+                      ),
                     ),
-                    Text(
-                      '$farmerName (${summary.farmer.cattleGroupCode})',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.bold,
-                          ),
+                  ),
+                  if (!_isCustomDateRange &&
+                      selectedCycle != null &&
+                      selectedCycle.status == MusterStatus.active)
+                    TextButton.icon(
+                      key: const Key('muster_close_cycle_btn'),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      onPressed: () => _confirmSettleCycle(context),
+                      icon: const Icon(Icons.event_repeat_rounded, size: 17),
+                      label: Text(
+                        isMr ? 'पुढील मस्टर' : 'Next Cycle',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
-                    Text(
-                      '${summary.farmer.phone} • $cycleRange',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
+                ],
+              ),
+              const SizedBox(height: 10),
+
+              // Unified Muster / Date-wise selector
+              Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      key: const Key('muster_unified_period_btn'),
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => _openUnifiedPicker(
+                        context,
+                        appState,
+                        startDay,
+                        endBase,
+                      ),
+                      child: InputDecorator(
+                        decoration: InputDecoration(
+                          labelText: _isCustomDateRange
+                              ? (isMr ? 'तारीख निवड' : 'Date Range')
+                              : strings.selectMusterCycle,
+                          prefixIcon: Icon(
+                            _isCustomDateRange
+                                ? Icons.date_range_rounded
+                                : Icons.calendar_month_rounded,
+                            size: 20,
                           ),
+                          suffixIcon: const Icon(Icons.keyboard_arrow_down_rounded),
+                          isDense: true,
+                        ),
+                        child: Text(
+                          periodLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (!_isCustomDateRange && visibleCycles.length > 1) ...[
+                    const SizedBox(width: 6),
+                    SizedBox(
+                      width: 46,
+                      height: 46,
+                      child: OutlinedButton(
+                        key: const Key('muster_prev_btn'),
+                        style: OutlinedButton.styleFrom(
+                          padding: EdgeInsets.zero,
+                          minimumSize: const Size(46, 46),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        onPressed: canGoPrev
+                            ? () {
+                                appState.selectMusterCycle(
+                                  visibleCycles[selectedIndex + 1].id,
+                                );
+                                setState(() => _lastPeriodKey = null);
+                              }
+                            : null,
+                        child: const Icon(Icons.chevron_left_rounded),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    SizedBox(
+                      width: 46,
+                      height: 46,
+                      child: OutlinedButton(
+                        key: const Key('muster_next_btn'),
+                        style: OutlinedButton.styleFrom(
+                          padding: EdgeInsets.zero,
+                          minimumSize: const Size(46, 46),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        onPressed: canGoNext
+                            ? () {
+                                appState.selectMusterCycle(
+                                  visibleCycles[selectedIndex - 1].id,
+                                );
+                                setState(() => _lastPeriodKey = null);
+                              }
+                            : null,
+                        child: const Icon(Icons.chevron_right_rounded),
+                      ),
                     ),
                   ],
-                ),
-              ),
-              IconButton.filledTonal(
-                key: const Key('hishob_share_whatsapp_btn'),
-                tooltip: strings.shareHishobWhatsAppBtn,
-                onPressed: () async {
-                  final text = ShareService.buildMemberHishobText(
-                    tenant: appState.activeTenant,
-                    member: summary.farmer,
-                    activeCycle: cycle,
-                    activeSummary: summary,
-                    allIssues: appState.feedIssuesForMember(summary.farmer.id),
-                    allPayments: appState.paymentsForMember(summary.farmer.id),
-                    language: appState.language,
-                    strings: strings,
-                    periodLabel: cycleRange,
-                    openingBalance: summary.openingCarryForward,
-                    feedAmount: summary.feedTakenAmount,
-                    paymentsAmount: summary.paymentsReceived,
-                    pendingBalance: summary.netPendingBalance,
-                    periodIssues: summary.issueEntries,
-                  );
-                  await ShareService.shareOnWhatsApp(
-                    message: text,
-                    phoneNumber: summary.farmer.phone,
-                  );
-                },
-                icon: const Icon(Icons.share_rounded),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: scheme.primaryContainer.withValues(alpha: 0.5),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: Column(
-              children: [
-                _LedgerRow(
-                  label: strings.openingCarryForward,
-                  value: AppFormatters.formatInr(summary.openingCarryForward),
-                ),
-                const SizedBox(height: 6),
-                _LedgerRow(
-                  label: strings.bagsTakenLabel,
-                  value: AppFormatters.formatQty(totalBags),
-                ),
-                const SizedBox(height: 6),
-                _LedgerRow(
-                  label: strings.feedTakenInCycle,
-                  value: AppFormatters.formatInr(summary.feedTakenAmount),
-                ),
-                const SizedBox(height: 6),
-                _LedgerRow(
-                  label: appState.isMilkBillDeductionOnly
-                      ? strings.milkBillCutLabel
-                      : strings.paymentsReceived,
-                  value:
-                      '- ${AppFormatters.formatInr(summary.paymentsReceived)}',
-                ),
-                if (deferredTotal > 0) ...[
-                  const SizedBox(height: 6),
-                  _LedgerRow(
-                    label: strings.deferredToNextLabel,
-                    value: AppFormatters.formatInr(deferredTotal),
-                  ),
                 ],
-                const Divider(),
-                _LedgerRow(
-                  label: strings.netPendingCarryForward,
-                  value: AppFormatters.formatInr(summary.netPendingBalance),
-                  bold: true,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton.tonalIcon(
-                  onPressed: () => showIssueFeedDialog(
-                    context,
-                    preselectedFarmerId: summary.farmer.id,
-                  ),
-                  icon: const Icon(Icons.add_rounded, size: 16),
-                  label: Text(strings.issueFeedAction),
-                ),
               ),
-              if (!appState.isMilkBillDeductionOnly) ...[
-                const SizedBox(width: 8),
-                Expanded(
-                  child: FilledButton(
-                    onPressed: () => showRecordPaymentDialog(
-                      context,
-                      preselectedFarmerId: summary.farmer.id,
-                    ),
-                    child: Text(strings.recordPaymentAction),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: 16),
-          Text(
-            strings.issuanceHistory,
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-          ),
-          const SizedBox(height: 6),
-          if (summary.issueEntries.isEmpty)
-            Text(
-              strings.noFeedIssuesYet,
-              style: TextStyle(color: scheme.onSurfaceVariant),
-            )
-          else
-            ...summary.issueEntries.map((entry) {
-              final feedName = appState.language == AppLanguage.marathi
-                  ? entry.feedNameMr
-                  : entry.feedNameEn;
-              return Card(
-                margin: const EdgeInsets.only(bottom: 8),
+
+              const SizedBox(height: 12),
+
+              // Compact Mini-Dashboard: Total Taken / Cutting / Pending
+              Card(
+                key: const Key('muster_mini_dashboard'),
                 child: Padding(
-                  padding: const EdgeInsets.all(10),
+                  padding: const EdgeInsets.all(14),
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  feedName,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                Text(
-                                  '${AppFormatters.formatDate(entry.issuedDate, appState.language)} • ${entry.formatRateDetails(strings.feedUnitDisplay(entry.unit, entry.unitWeightKg), AppFormatters.formatQty, AppFormatters.formatInr, qtyLabel: strings.qtyShortLabel)}',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .labelSmall
-                                      ?.copyWith(color: scheme.onSurfaceVariant),
-                                ),
-                              ],
+                            child: Text(
+                              isMr ? 'मस्टर सारांश' : 'Muster Summary',
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                           ),
-                          Text(
-                            AppFormatters.formatInr(entry.totalCost),
-                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          StatusPill(
+                            text: isBagWise
+                                ? (isMr ? 'बॅगनुसार' : 'Bag-wise')
+                                : (isMr ? 'रकमेनुसार' : 'Money-wise'),
+                            backgroundColor: scheme.primaryContainer,
+                            foregroundColor: scheme.onPrimaryContainer,
                           ),
                         ],
                       ),
-                      const SizedBox(height: 6),
-                      FilterChip(
-                        key: Key('toggle_defer_${entry.id}'),
-                        selected: entry.deferToNextMuster,
-                        label: Text(
-                          entry.deferToNextMuster
-                              ? strings.deferToNextMusterLabel
-                              : strings.cutInCurrentMusterLabel,
-                          style: Theme.of(context).textTheme.labelSmall,
-                        ),
-                        onSelected: (_) =>
-                            appState.toggleFeedIssueDeferToNextMuster(entry.id),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _MiniStatTile(
+                              label: isMr ? 'एकूण घेतले' : 'Total Taken',
+                              bagsText:
+                                  '${AppFormatters.formatQty(grandTotalBags)} $bagsWord',
+                              amountText:
+                                  AppFormatters.formatInr(grandTotalAmt),
+                              accent: scheme.primary,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _MiniStatTile(
+                              label: isMr ? 'कपात' : 'Cutting',
+                              bagsText:
+                                  '${AppFormatters.formatQty(grandCutBags)} $bagsWord',
+                              amountText: AppFormatters.formatInr(grandCutAmt),
+                              accent: scheme.secondary,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: _MiniStatTile(
+                              label: isMr ? 'बाकी' : 'Pending',
+                              bagsText:
+                                  '${AppFormatters.formatQty(grandPendingBags)} $bagsWord',
+                              amountText:
+                                  AppFormatters.formatInr(grandPendingAmt),
+                              accent: grandPendingAmt > 0.01
+                                  ? scheme.error
+                                  : scheme.secondary,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
                 ),
-              );
-            }),
-          const SizedBox(height: 10),
-          const Divider(),
-          const SizedBox(height: 6),
-          Text(
-            strings.paymentHistory,
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
+              ),
+
+              const SizedBox(height: 10),
+
+              if (allMembers.length > 3) ...[
+                TextField(
+                  controller: _searchController,
+                  decoration: InputDecoration(
+                    hintText: strings.searchMemberOrIdHint,
+                    prefixIcon: const Icon(Icons.search_rounded, size: 19),
+                    isDense: true,
+                    suffixIcon: _query.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear_rounded, size: 18),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _query = '');
+                            },
+                          )
+                        : null,
+                  ),
+                  onChanged: (v) => setState(() => _query = v.trim()),
                 ),
-          ),
-          const SizedBox(height: 6),
-          if (summary.paymentRecords.isEmpty)
-            Text(
-              strings.noPaymentsInCycle,
-              style: TextStyle(color: scheme.onSurfaceVariant),
-            )
-          else
-            ...summary.paymentRecords.map((payment) {
-              final notePart =
-                  payment.note.isNotEmpty ? ' • ${payment.note}' : '';
-              return Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                const SizedBox(height: 8),
+              ],
+
+              if (allMembers.isNotEmpty) ...[
+                Row(
                   children: [
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '${strings.paymentModeLabelOf(payment.mode)}$notePart',
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          Text(
-                            AppFormatters.formatDate(
-                                payment.paymentDate, appState.language),
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelSmall
-                                ?.copyWith(color: scheme.onSurfaceVariant),
-                          ),
-                        ],
+                      child: Text(
+                        isMr
+                            ? 'सभासद यादी (${filteredMembers.length})'
+                            : 'Members (${filteredMembers.length})',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: scheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
-                    Text(
-                      AppFormatters.formatInr(payment.amount),
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: scheme.primary,
-                      ),
+                    ActionChip(
+                      key: const Key('muster_cut_all_btn'),
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      label: Text(isMr ? 'सर्व कट' : 'Cut All'),
+                      onPressed: () {
+                        setState(() {
+                          _selectedIssueCutsByFarmer.clear();
+                          for (final m in allMembers) {
+                            final maxVal =
+                                isBagWise ? m.totalBags : m.totalAmount;
+                            _cutValueByFarmer[m.farmer.id] = maxVal;
+                            _inputControllers[m.farmer.id]?.text =
+                                _formatEditable(maxVal);
+                          }
+                        });
+                      },
+                    ),
+                    const SizedBox(width: 6),
+                    ActionChip(
+                      key: const Key('muster_clear_all_btn'),
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      label: Text(isMr ? 'सर्व 0' : 'Clear'),
+                      onPressed: () {
+                        setState(() {
+                          _selectedIssueCutsByFarmer.clear();
+                          for (final m in allMembers) {
+                            _cutValueByFarmer[m.farmer.id] = 0.0;
+                            _inputControllers[m.farmer.id]?.text = '0';
+                          }
+                        });
+                      },
                     ),
                   ],
                 ),
-              );
-            }),
-        ],
-      ),
+                const SizedBox(height: 8),
+              ],
+
+              if (filteredMembers.isEmpty)
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(22),
+                    child: Center(
+                      child: Text(
+                        isMr
+                            ? 'या कालावधीत कपातीसाठी कोणतीही बाकी बॅग नाही.'
+                            : 'No pending bags to cut in this period.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: scheme.onSurfaceVariant),
+                      ),
+                    ),
+                  ),
+                )
+              else
+                for (final m in filteredMembers) ...[
+                  Builder(
+                    builder: (_) {
+                      final id = m.farmer.id;
+                      final name = isMr ? m.farmer.marathiName : m.farmer.name;
+                      final explicitCuts = _selectedIssueCutsByFarmer[id];
+                      final maxVal = isBagWise ? m.totalBags : m.totalAmount;
+                      final currentVal =
+                          (_cutValueByFarmer[id] ?? 0.0).clamp(0.0, maxVal);
+                      final cutBags = explicitCuts != null
+                          ? explicitCuts.values.fold<double>(0.0, (s, v) => s + v)
+                          : (isBagWise
+                              ? currentVal
+                              : _bagsForCutMoney(m.unsettledEntries, currentVal));
+                      final cutAmt = explicitCuts != null
+                          ? _costForExplicitCuts(m.unsettledEntries, explicitCuts)
+                          : (isBagWise
+                              ? _costForCutBags(m.unsettledEntries, currentVal)
+                              : currentVal);
+                      final pendBags =
+                          (m.totalBags - cutBags).clamp(0.0, m.totalBags);
+                      final pendAmt = _round2(
+                        (m.totalAmount - cutAmt).clamp(0.0, m.totalAmount),
+                      );
+                      final ctrl = _inputControllers.putIfAbsent(
+                        id,
+                        () => TextEditingController(
+                          text: _formatEditable(currentVal),
+                        ),
+                      );
+
+                      Future<void> openDetails() async {
+                        final initialMap = explicitCuts ??
+                            _fifoIssueCuts(m.unsettledEntries, cutBags);
+                        final chosen = await showMemberBagsDetailsDialog(
+                          context,
+                          farmer: m.farmer,
+                          entries: m.unsettledEntries,
+                          initialSelectedCuts: initialMap,
+                          isMr: isMr,
+                        );
+                        if (chosen == null || !mounted) return;
+                        final newCutBags =
+                            chosen.values.fold<double>(0.0, (s, v) => s + v);
+                        final newCutAmt =
+                            _costForExplicitCuts(m.unsettledEntries, chosen);
+                        setState(() {
+                          _selectedIssueCutsByFarmer[id] = chosen;
+                          final displayVal = isBagWise ? newCutBags : newCutAmt;
+                          _cutValueByFarmer[id] = displayVal;
+                          ctrl.text = _formatEditable(displayVal);
+                        });
+                      }
+
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Card(
+                          margin: EdgeInsets.zero,
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.titleSmall
+                                            ?.copyWith(
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    OutlinedButton(
+                                      key: Key('muster_details_$id'),
+                                      style: OutlinedButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                        minimumSize: const Size(0, 32),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 4,
+                                        ),
+                                      ),
+                                      onPressed: openDetails,
+                                      child: Text(
+                                        isMr ? 'तपशील' : 'Details',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    if (isBagWise)
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          IconButton.outlined(
+                                            key: Key('muster_dec_$id'),
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            constraints: const BoxConstraints(
+                                              minWidth: 32,
+                                              minHeight: 32,
+                                            ),
+                                            padding: EdgeInsets.zero,
+                                            icon: const Icon(
+                                              Icons.remove_rounded,
+                                              size: 16,
+                                            ),
+                                            onPressed: currentVal <= 0
+                                                ? null
+                                                : () {
+                                                    final next = (currentVal - 1)
+                                                        .clamp(0.0, m.totalBags);
+                                                    setState(() {
+                                                      _selectedIssueCutsByFarmer
+                                                          .remove(id);
+                                                      _cutValueByFarmer[id] =
+                                                          next;
+                                                      ctrl.text =
+                                                          _formatEditable(next);
+                                                    });
+                                                  },
+                                          ),
+                                          SizedBox(
+                                            width: 46,
+                                            child: TextField(
+                                              key: Key('muster_cut_input_$id'),
+                                              controller: ctrl,
+                                              keyboardType: const TextInputType
+                                                  .numberWithOptions(
+                                                decimal: true,
+                                              ),
+                                              textAlign: TextAlign.center,
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.w800,
+                                                fontSize: 13.5,
+                                              ),
+                                              decoration: const InputDecoration(
+                                                isDense: true,
+                                                contentPadding:
+                                                    EdgeInsets.symmetric(
+                                                  horizontal: 4,
+                                                  vertical: 6,
+                                                ),
+                                              ),
+                                              onChanged: (text) {
+                                                final parsed =
+                                                    double.tryParse(text.trim()) ??
+                                                        0.0;
+                                                final clamped = parsed.clamp(
+                                                  0.0,
+                                                  m.totalBags,
+                                                );
+                                                setState(() {
+                                                  _selectedIssueCutsByFarmer
+                                                      .remove(id);
+                                                  _cutValueByFarmer[id] =
+                                                      clamped;
+                                                  if (parsed > m.totalBags) {
+                                                    ctrl.text = _formatEditable(
+                                                      m.totalBags,
+                                                    );
+                                                    ctrl.selection =
+                                                        TextSelection.collapsed(
+                                                      offset: ctrl.text.length,
+                                                    );
+                                                  }
+                                                });
+                                              },
+                                            ),
+                                          ),
+                                          IconButton.outlined(
+                                            key: Key('muster_inc_$id'),
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            constraints: const BoxConstraints(
+                                              minWidth: 32,
+                                              minHeight: 32,
+                                            ),
+                                            padding: EdgeInsets.zero,
+                                            icon: const Icon(
+                                              Icons.add_rounded,
+                                              size: 16,
+                                            ),
+                                            onPressed: currentVal >= m.totalBags
+                                                ? null
+                                                : () {
+                                                    final next = (currentVal + 1)
+                                                        .clamp(0.0, m.totalBags);
+                                                    setState(() {
+                                                      _selectedIssueCutsByFarmer
+                                                          .remove(id);
+                                                      _cutValueByFarmer[id] =
+                                                          next;
+                                                      ctrl.text =
+                                                          _formatEditable(next);
+                                                    });
+                                                  },
+                                          ),
+                                        ],
+                                      )
+                                    else
+                                      SizedBox(
+                                        width: 98,
+                                        child: TextField(
+                                          key: Key('muster_cut_input_$id'),
+                                          controller: ctrl,
+                                          keyboardType: const TextInputType
+                                              .numberWithOptions(
+                                            decimal: true,
+                                          ),
+                                          textAlign: TextAlign.right,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                          decoration: InputDecoration(
+                                            isDense: true,
+                                            prefixText: '₹',
+                                            labelText: isMr ? 'कपात' : 'Cut',
+                                            contentPadding:
+                                                const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 7,
+                                            ),
+                                          ),
+                                          onChanged: (text) {
+                                            final parsed =
+                                                double.tryParse(text.trim()) ??
+                                                    0.0;
+                                            final clamped = parsed.clamp(
+                                              0.0,
+                                              m.totalAmount,
+                                            );
+                                            setState(() {
+                                              _selectedIssueCutsByFarmer
+                                                  .remove(id);
+                                              _cutValueByFarmer[id] = clamped;
+                                              if (parsed > m.totalAmount) {
+                                                ctrl.text = _formatEditable(
+                                                  m.totalAmount,
+                                                );
+                                                ctrl.selection =
+                                                    TextSelection.collapsed(
+                                                  offset: ctrl.text.length,
+                                                );
+                                              }
+                                            });
+                                          },
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  '${m.farmer.cattleGroupCode} • ${isMr ? 'एकूण' : 'Total'}: ${AppFormatters.formatQty(m.totalBags)} $bagsWord (${AppFormatters.formatInr(m.totalAmount)})'
+                                  '${m.isPendingFallback ? (isMr ? ' • जुनी बाकी' : ' • Old Pending') : ''}'
+                                  '${explicitCuts != null ? (isMr ? ' • निवडक' : ' • Selected') : ''}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: m.isPendingFallback
+                                        ? scheme.error
+                                        : scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: Wrap(
+                                    spacing: 10,
+                                    runSpacing: 2,
+                                    alignment: WrapAlignment.spaceBetween,
+                                    children: [
+                                      Text(
+                                        '${isMr ? 'कपात' : 'Cut'}: ${AppFormatters.formatQty(cutBags)} $bagsWord • ${AppFormatters.formatInr(cutAmt)}',
+                                        style: theme.textTheme.labelSmall?.copyWith(
+                                          color: scheme.secondary,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${isMr ? 'बाकी' : 'Pending'}: ${AppFormatters.formatQty(pendBags)} $bagsWord • ${AppFormatters.formatInr(pendAmt)}',
+                                        style: theme.textTheme.labelSmall?.copyWith(
+                                          color: pendAmt > 0.01
+                                              ? scheme.error
+                                              : scheme.onSurfaceVariant,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+            ],
+          ),
+        ),
+
+        // Sticky Final Totals + Preview & Save bar
+        if (allMembers.isNotEmpty)
+          Material(
+            elevation: 8,
+            color: scheme.surface,
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: scheme.outlineVariant)),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${isMr ? 'एकूण कपात' : 'Final Cut'}: ${AppFormatters.formatQty(grandCutBags)} $bagsWord • ${AppFormatters.formatInr(grandCutAmt)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: scheme.secondary,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '${isMr ? 'बाकी' : 'Pend'}: ${AppFormatters.formatInr(grandPendingAmt)}',
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: grandPendingAmt > 0.01
+                              ? scheme.error
+                              : scheme.secondary,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  FilledButton.icon(
+                    key: const Key('muster_preview_save_btn'),
+                    onPressed: membersWithCut == 0
+                        ? null
+                        : () async {
+                            final preview = MusterSettlementRecord(
+                              id: 'preview',
+                              tenantId: appState.activeTenant?.id ?? '',
+                              musterCycleId: selectedCycle?.id ?? '',
+                              periodLabel: periodLabel,
+                              startDate: startDay,
+                              endDate: endBase,
+                              settledAt: appState.currentDate,
+                              cuttingMode: cuttingMode,
+                              paymentMode: appState.allowedPaymentModes.contains(
+                                PaymentMode.adjustment,
+                              )
+                                  ? PaymentMode.adjustment
+                                  : appState.allowedPaymentModes.first,
+                              totalMembers: previewLines.length,
+                              totalBags: grandTotalBags,
+                              totalAmount: grandTotalAmt,
+                              totalCutBags: grandCutBags,
+                              totalCutAmount: grandCutAmt,
+                              totalPendingBags: grandPendingBags,
+                              totalPendingAmount: grandPendingAmt,
+                              memberLines: previewLines,
+                            );
+
+                            final saved =
+                                await showMusterSettlementPreviewDialog(
+                              context,
+                              previewRecord: preview,
+                              onConfirmSave: () async {
+                                return appState.recordMusterSettlement(
+                                  periodLabel: preview.periodLabel,
+                                  startDate: preview.startDate,
+                                  endDate: preview.endDate,
+                                  cuttingMode: preview.cuttingMode,
+                                  paymentMode: preview.paymentMode,
+                                  memberLines: preview.memberLines,
+                                );
+                              },
+                            );
+                            if (saved != null && mounted) {
+                              setState(() {
+                                _lastPeriodKey = null;
+                                _selectedIssueCutsByFarmer.clear();
+                              });
+                            }
+                          },
+                    icon: const Icon(Icons.preview_rounded, size: 18),
+                    label: Text(
+                      isMr
+                          ? 'प्रीव्ह्यू आणि जतन करा ($membersWithCut)'
+                          : 'Preview & Save ($membersWithCut)',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
 
-class _LedgerRow extends StatelessWidget {
-  const _LedgerRow({
+class _MemberCuttingData {
+  const _MemberCuttingData({
+    required this.farmer,
+    required this.unsettledEntries,
+    required this.totalBags,
+    required this.totalAmount,
+    this.isPendingFallback = false,
+  });
+
+  final FarmerAccount farmer;
+  final List<FeedIssueEntry> unsettledEntries;
+  final double totalBags;
+  final double totalAmount;
+  final bool isPendingFallback;
+}
+
+class _MiniStatTile extends StatelessWidget {
+  const _MiniStatTile({
     required this.label,
-    required this.value,
-    this.bold = false,
+    required this.bagsText,
+    required this.amountText,
+    required this.accent,
   });
 
   final String label;
-  final String value;
-  final bool bold;
+  final String bagsText;
+  final String amountText;
+  final Color accent;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(
-          label,
-          style: TextStyle(
-            fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: accent.withValues(alpha: 0.2)),
+      ),
+      child: Column(
+        children: [
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: accent,
+              fontWeight: FontWeight.w700,
+            ),
           ),
-        ),
-        Text(
-          value,
-          style: TextStyle(
-            fontWeight: bold ? FontWeight.bold : FontWeight.w600,
-            color: bold ? scheme.primary : scheme.onSurface,
+          const SizedBox(height: 2),
+          Text(
+            bagsText,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
           ),
-        ),
-      ],
+          Text(
+            amountText,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: accent,
+              fontWeight: FontWeight.w800,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

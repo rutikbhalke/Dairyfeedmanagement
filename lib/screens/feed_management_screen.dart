@@ -1,12 +1,12 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../localization/formatters.dart';
 import '../models/app_preferences.dart';
 import '../state/app_state.dart';
+import '../theme/app_theme.dart';
 import '../widgets/action_dialogs.dart';
+import '../widgets/animated_ui.dart';
 import '../widgets/common_widgets.dart';
 
 class FeedManagementScreen extends StatefulWidget {
@@ -17,7 +17,15 @@ class FeedManagementScreen extends StatefulWidget {
 }
 
 class _FeedManagementScreenState extends State<FeedManagementScreen> {
+  final _searchController = TextEditingController();
   String? _selectedCategoryId;
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -30,11 +38,19 @@ class _FeedManagementScreenState extends State<FeedManagementScreen> {
         ? _selectedCategoryId
         : null;
 
-    final filteredFeeds = activeCategoryId == null
-        ? appState.tenantFeeds
-        : appState.tenantFeeds
-            .where((f) => f.effectiveCategoryId == activeCategoryId)
-            .toList();
+    final allFeeds = appState.tenantFeeds;
+    final lowStockCount = allFeeds.where((f) => f.isLowStock).length;
+    final filteredFeeds = allFeeds.where((f) {
+      if (activeCategoryId != null &&
+          f.effectiveCategoryId != activeCategoryId) {
+        return false;
+      }
+      if (_query.isEmpty) return true;
+      final q = _query.toLowerCase();
+      return f.nameEn.toLowerCase().contains(q) ||
+          f.nameMr.toLowerCase().contains(q) ||
+          appState.feedCategoryLabelForItem(f).toLowerCase().contains(q);
+    }).toList();
 
     return CustomScrollView(
       slivers: [
@@ -49,52 +65,127 @@ class _FeedManagementScreenState extends State<FeedManagementScreen> {
                 Row(
                   children: [
                     Expanded(
-                      child: FilledButton.icon(
-                        onPressed: () => showIssueFeedDialog(context),
-                        icon: const Icon(
-                          Icons.add_shopping_cart_rounded,
-                          size: 18,
+                      child: MetricCard(
+                        title: strings.totalStockValue,
+                        value: AppFormatters.formatInr(
+                          appState.totalStockValue,
                         ),
-                        label: Text(
-                          strings.issueFeedAction,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        animatedCurrencyValue: appState.totalStockValue,
+                        subtitle:
+                            '${allFeeds.length} ${strings.feedCatalogAndStock}',
+                        icon: Icons.inventory_2_rounded,
+                        accentColor: scheme.primary,
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 10),
                     Expanded(
-                      child: FilledButton.tonalIcon(
-                        onPressed: () => showAddFeedTypeDialog(context),
-                        icon: const Icon(Icons.add_rounded, size: 18),
-                        label: Text(
-                          strings.addFeedTypeAction,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                      child: MetricCard(
+                        key: const Key('low_stock_alerts_card'),
+                        title: strings.lowStockAlerts,
+                        value: '$lowStockCount',
+                        subtitle: lowStockCount == 0
+                            ? strings.manageStockAlertsTitle
+                            : strings.lowStockBadge,
+                        icon: lowStockCount == 0
+                            ? Icons.notifications_active_outlined
+                            : Icons.warning_amber_rounded,
+                        accentColor: AppTheme.stockStatusColors(
+                          scheme,
+                          isLowStock: lowStockCount > 0,
+                        ).barFill,
+                        onTap: () => showManageStockAlertsDialog(context),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: 10),
                 Row(
+                  children: [
+                    Expanded(
+                      child: AnimatedPressScale(
+                        child: FilledButton.icon(
+                          onPressed: () => showIssueFeedDialog(context),
+                          icon: const Icon(
+                            Icons.add_shopping_cart_rounded,
+                            size: 18,
+                          ),
+                          label: Text(
+                            strings.issueFeedAction,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: AnimatedPressScale(
+                        child: FilledButton.tonalIcon(
+                          onPressed: () => showAddFeedTypeDialog(context),
+                          icon: const Icon(Icons.add_rounded, size: 18),
+                          label: Text(
+                            strings.addFeedTypeAction,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (allFeeds.length > 3) ...[
+                  const SizedBox(height: 10),
+                  TextField(
+                    key: const Key('feed_search_field'),
+                    controller: _searchController,
+                    decoration: InputDecoration(
+                      hintText: strings.searchDropdownHint,
+                      prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                      suffixIcon: _query.isNotEmpty
+                          ? IconButton(
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() => _query = '');
+                              },
+                              icon: const Icon(Icons.clear_rounded, size: 18),
+                            )
+                          : null,
+                      isDense: true,
+                    ),
+                    onChanged: (val) => setState(() => _query = val.trim()),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      strings.feedCategoriesTitle,
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: scheme.onSurfaceVariant,
-                          ),
+                    Expanded(
+                      child: Text(
+                        strings.feedCategoriesTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                      ),
                     ),
-                    TextButton.icon(
-                      key: const Key('manage_feed_types_btn'),
-                      onPressed: () => showManageFeedCategoriesDialog(context),
-                      icon: const Icon(Icons.tune_rounded, size: 16),
-                      label: Text(strings.manageFeedTypesBtn),
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: TextButton.icon(
+                        key: const Key('manage_feed_types_btn'),
+                        onPressed: () =>
+                            showManageFeedCategoriesDialog(context),
+                        icon: const Icon(Icons.tune_rounded, size: 16),
+                        label: Text(
+                          strings.manageFeedTypesBtn,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
                       ),
                     ),
                   ],
@@ -159,68 +250,177 @@ class _FeedManagementScreenState extends State<FeedManagementScreen> {
               ? feed.nameMr
               : feed.nameEn;
           final unitText = strings.feedUnitDisplay(feed.unit, feed.unitWeightKg);
-          final capRef = math.max(
-            math.max(feed.lowStockThreshold * 4, feed.stockQty),
-            1.0,
+          final progress = feed.stockFillRatio;
+          final isLow = feed.isLowStock;
+          final stockColors = AppTheme.stockStatusColors(
+            scheme,
+            isLowStock: isLow,
           );
-          final progress = (feed.stockQty / capRef).clamp(0.05, 1.0);
-
-          return Padding(
+          final alertChipLabel = feed.lowStockThreshold > 0
+              ? '${strings.alertAtPrefix} ${AppFormatters.formatQty(feed.lowStockThreshold)}'
+              : strings.setAlertChipLabel;
+          final card = Padding(
             padding: const EdgeInsets.only(bottom: 10),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                feedName,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleMedium
-                                    ?.copyWith(fontWeight: FontWeight.bold),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '${appState.feedCategoryLabelForItem(feed)} • ${strings.ratePerUnit}: ${AppFormatters.formatInr(feed.activeUnitPrice)} / $unitText',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
-                                    ?.copyWith(color: scheme.onSurfaceVariant),
-                              ),
-                            ],
+            child: AnimatedPressScale(
+              child: Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  feedName,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleMedium
+                                      ?.copyWith(fontWeight: FontWeight.bold),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${appState.feedCategoryLabelForItem(feed)} • ${strings.ratePerUnit}: ${AppFormatters.formatInr(feed.activeUnitPrice)} / $unitText',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall
+                                      ?.copyWith(
+                                        color: scheme.onSurfaceVariant,
+                                      ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        StatusPill(
-                          text: AppFormatters.formatInr(feed.stockValue),
-                          backgroundColor: scheme.primaryContainer,
-                          foregroundColor: scheme.onPrimaryContainer,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      '${strings.remainingStock}: ${AppFormatters.formatQty(feed.stockQty)}',
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                            color: scheme.primary,
+                          const SizedBox(width: 8),
+                          StatusPill(
+                            text: AppFormatters.formatInr(feed.stockValue),
+                            backgroundColor: scheme.primaryContainer,
+                            foregroundColor: scheme.onPrimaryContainer,
                           ),
-                    ),
-                    const SizedBox(height: 6),
-                    LinearProgressIndicator(
-                      value: progress,
-                      minHeight: 6,
-                      borderRadius: BorderRadius.circular(4),
-                      color: scheme.primary,
-                      backgroundColor: scheme.surfaceContainerHighest,
-                    ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Flexible(
+                            child: Text(
+                              '${strings.remainingStock}: ${AppFormatters.formatQty(feed.stockQty)}',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .labelLarge
+                                  ?.copyWith(
+                                    color: stockColors.text,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          InkWell(
+                            key: Key('feed_alert_btn_${feed.id}'),
+                            borderRadius: BorderRadius.circular(50),
+                            onTap: () => showSetStockAlertDialog(context, feed),
+                            child: isLow
+                                ? StatusPill(
+                                    text: strings.lowStockBadge,
+                                    backgroundColor:
+                                        stockColors.badgeBackground,
+                                    foregroundColor:
+                                        stockColors.badgeForeground,
+                                  )
+                                : Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 9,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: stockColors.badgeBackground,
+                                      borderRadius: BorderRadius.circular(50),
+                                      border: Border.all(
+                                        color: stockColors.badgeForeground
+                                            .withValues(alpha: 0.2),
+                                        width: 0.8,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.notifications_outlined,
+                                          size: 13,
+                                          color: stockColors.badgeForeground,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Text(
+                                          alertChipLabel,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .labelSmall
+                                              ?.copyWith(
+                                                color:
+                                                    stockColors.badgeForeground,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      AnimatedProgressBar(
+                        key: Key('feed_stock_bar_${feed.id}'),
+                        progress: progress,
+                        fillColor: stockColors.barFill,
+                        trackColor: scheme.surfaceContainerHighest,
+                        height: 7,
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            '${strings.peakStockPrefix} ${AppFormatters.formatQty(feed.effectiveStockCapacity)}',
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelSmall
+                                ?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                          ),
+                          if (isLow)
+                            InkWell(
+                              borderRadius: BorderRadius.circular(6),
+                              onTap: () =>
+                                  showSetStockAlertDialog(context, feed),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 1,
+                                ),
+                                child: Text(
+                                  alertChipLabel,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .labelSmall
+                                      ?.copyWith(
+                                        color: stockColors.text,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     if (feed.effectiveStockLots.length > 1) ...[
                       const SizedBox(height: 10),
                       Container(
@@ -290,30 +490,34 @@ class _FeedManagementScreenState extends State<FeedManagementScreen> {
                       ),
                     ],
                     const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () =>
-                                showRestockFeedDialog(context, feed),
-                            icon: const Icon(Icons.inventory_rounded, size: 16),
-                            label: Text(strings.restockAction),
-                          ),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: () =>
+                            showRestockFeedDialog(context, feed),
+                        icon: const Icon(Icons.inventory_rounded, size: 16),
+                        label: Text(
+                          strings.restockAction,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: FilledButton.tonal(
-                            onPressed: () => showIssueFeedDialog(context),
-                            child: Text(strings.issueFeedAction),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ],
                 ),
               ),
             ),
+            ),
           );
+          if (index < 8) {
+            return EntranceFadeSlide(
+              delayMs: index * 35,
+              durationMs: 320,
+              offsetY: 14,
+              child: card,
+            );
+          }
+          return card;
             },
           ),
         ),

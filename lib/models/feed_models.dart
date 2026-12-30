@@ -197,6 +197,7 @@ class FeedItem {
     required this.unitPrice,
     required this.stockQty,
     required this.lowStockThreshold,
+    this.maxStockQty = 0,
     required this.updatedAt,
     this.stockLots = const [],
     this.isDeleted = false,
@@ -215,6 +216,7 @@ class FeedItem {
   final double unitPrice;
   final double stockQty;
   final double lowStockThreshold;
+  final double maxStockQty;
   final DateTime updatedAt;
   final List<FeedStockLot> stockLots;
   final bool isDeleted;
@@ -224,6 +226,27 @@ class FeedItem {
       categoryId.isNotEmpty ? categoryId : type.name;
 
   bool get isLowStock => stockQty <= lowStockThreshold;
+
+  /// Sum of initial quantities across currently active FIFO lots.
+  double get lotInitialTotal => effectiveStockLots.fold<double>(
+        0.0,
+        (sum, lot) => sum + lot.initialQty,
+      );
+
+  /// Reference peak stock capacity used to render a shrinking stock bar.
+  /// Uses persisted [maxStockQty] once tracked, falling back to [lotInitialTotal]
+  /// for legacy items created before peak capacity tracking was added.
+  double get effectiveStockCapacity {
+    final base = maxStockQty > 0 ? maxStockQty : lotInitialTotal;
+    final candidate = math.max(stockQty, base);
+    return candidate > 0 ? candidate : 1.0;
+  }
+
+  /// Ratio (0.0 .. 1.0) of remaining stock vs peak capacity.
+  double get stockFillRatio {
+    if (stockQty <= 0) return 0.0;
+    return (stockQty / effectiveStockCapacity).clamp(0.0, 1.0);
+  }
 
   /// Active FIFO stock batches ordered oldest-first. Synthesizes a fallback lot
   /// when legacy feed items have positive `stockQty` without explicit `stockLots`.
@@ -332,6 +355,7 @@ class FeedItem {
     double? unitPrice,
     double? stockQty,
     double? lowStockThreshold,
+    double? maxStockQty,
     DateTime? updatedAt,
     List<FeedStockLot>? stockLots,
     bool? isDeleted,
@@ -350,6 +374,7 @@ class FeedItem {
       unitPrice: unitPrice ?? this.unitPrice,
       stockQty: stockQty ?? this.stockQty,
       lowStockThreshold: lowStockThreshold ?? this.lowStockThreshold,
+      maxStockQty: maxStockQty ?? this.maxStockQty,
       updatedAt: updatedAt ?? this.updatedAt,
       stockLots: stockLots ?? this.stockLots,
       isDeleted: isDeleted ?? this.isDeleted,
@@ -371,6 +396,7 @@ class FeedItem {
       'unitPrice': unitPrice,
       'stockQty': stockQty,
       'lowStockThreshold': lowStockThreshold,
+      if (maxStockQty > 0) 'maxStockQty': maxStockQty,
       'updatedAt': updatedAt.toIso8601String(),
       'stockLots': stockLots.map((l) => l.toMap()).toList(),
       if (isDeleted) 'isDeleted': true,
@@ -399,6 +425,7 @@ class FeedItem {
       unitPrice: parseModelDouble(map['unitPrice']),
       stockQty: parseModelDouble(map['stockQty']),
       lowStockThreshold: parseModelDouble(map['lowStockThreshold']),
+      maxStockQty: parseModelDouble(map['maxStockQty']),
       updatedAt: parseModelDate(map['updatedAt']),
       stockLots: parsedLots,
       isDeleted: map['isDeleted'] == true,
@@ -502,6 +529,8 @@ class FeedIssueEntry {
     this.notes = '',
     this.rateBreakdown = const [],
     this.deferToNextMuster = false,
+    this.settledQty = 0.0,
+    this.settledInRecordId,
   });
 
   final String id;
@@ -523,9 +552,24 @@ class FeedIssueEntry {
   final String notes;
   final List<FeedLotCharge> rateBreakdown;
   final bool deferToNextMuster;
+  final double settledQty;
+  final String? settledInRecordId;
+
+  double get remainingUnsettledQty =>
+      (quantity - settledQty).clamp(0.0, quantity);
+
+  bool get isFullySettled => remainingUnsettledQty <= 0.001;
+
+  bool get isPartiallySettled => settledQty > 0.001 && !isFullySettled;
+
+  double get remainingUnsettledAmount => quantity > 0
+      ? totalCost * (remainingUnsettledQty / quantity)
+      : 0.0;
 
   FeedIssueEntry copyWith({
     bool? deferToNextMuster,
+    double? settledQty,
+    String? settledInRecordId,
   }) {
     return FeedIssueEntry(
       id: id,
@@ -547,6 +591,8 @@ class FeedIssueEntry {
       notes: notes,
       rateBreakdown: rateBreakdown,
       deferToNextMuster: deferToNextMuster ?? this.deferToNextMuster,
+      settledQty: settledQty ?? this.settledQty,
+      settledInRecordId: settledInRecordId ?? this.settledInRecordId,
     );
   }
 
@@ -592,6 +638,9 @@ class FeedIssueEntry {
       'notes': notes,
       'rateBreakdown': rateBreakdown.map((c) => c.toMap()).toList(),
       if (deferToNextMuster) 'deferToNextMuster': true,
+      if (settledQty > 0.0001) 'settledQty': settledQty,
+      if (settledInRecordId != null && settledInRecordId!.isNotEmpty)
+        'settledInRecordId': settledInRecordId,
     };
   }
 
@@ -627,6 +676,8 @@ class FeedIssueEntry {
       notes: (map['notes'] ?? '') as String,
       rateBreakdown: parsedBreakdown,
       deferToNextMuster: map['deferToNextMuster'] == true,
+      settledQty: parseModelDouble(map['settledQty']),
+      settledInRecordId: map['settledInRecordId']?.toString(),
     );
   }
 }

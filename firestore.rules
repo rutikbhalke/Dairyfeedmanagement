@@ -29,7 +29,7 @@ service cloud.firestore {
       allow delete: if isWithinWindow() && request.auth != null;
     }
 
-    // Tenant-scoped inventory (soft-deleted via isDeleted flag)
+    // Tenant-scoped inventory (soft-deleted via isDeleted flag; hard-deleted on Clear All Data)
     match /feed_items/{docId} {
       allow read: if isWithinWindow();
       allow create, update: if isWithinWindow()
@@ -37,53 +37,67 @@ service cloud.firestore {
           && request.resource.data.nameEn is string
           && request.resource.data.stockQty is number
           && request.resource.data.stockQty >= 0;
-      allow delete: if false;
+      allow delete: if isWithinWindow()
+          && resource.data.tenantId is string;
     }
 
-    // Tenant-scoped farmer/member accounts (soft-deleted via isDeleted flag)
+    // Tenant-scoped farmer/member accounts (soft-deleted via isDeleted flag; hard-deleted on Clear All Data)
     match /farmers/{docId} {
       allow read: if isWithinWindow();
       allow create, update: if isWithinWindow()
           && hasTenantId()
           && request.resource.data.name is string;
-      allow delete: if false;
+      allow delete: if isWithinWindow()
+          && resource.data.tenantId is string;
     }
 
-    // Tenant-scoped muster cycles (immutable history, never hard-deleted)
+    // Tenant-scoped muster cycles (hard-deleted on Clear All Data)
     match /muster_cycles/{docId} {
       allow read: if isWithinWindow();
       allow create, update: if isWithinWindow() && hasTenantId();
-      allow delete: if false;
+      allow delete: if isWithinWindow()
+          && resource.data.tenantId is string;
     }
 
-    // Tenant-scoped feed issue ledger (immutable history, never hard-deleted)
+    // Tenant-scoped feed issue ledger (hard-deleted on Clear All Data)
     match /feed_issues/{docId} {
       allow read: if isWithinWindow();
       allow create, update: if isWithinWindow()
           && hasTenantId()
           && request.resource.data.quantity is number
           && request.resource.data.quantity > 0;
-      allow delete: if false;
+      allow delete: if isWithinWindow()
+          && resource.data.tenantId is string;
     }
 
-    // Tenant-scoped restock audit ledger (never hard-deleted)
+    // Tenant-scoped restock audit ledger (hard-deleted on Clear All Data)
     match /restock_entries/{docId} {
       allow read: if isWithinWindow();
       allow create, update: if isWithinWindow()
           && hasTenantId()
           && request.resource.data.quantityAdded is number
           && request.resource.data.quantityAdded > 0;
-      allow delete: if false;
+      allow delete: if isWithinWindow()
+          && resource.data.tenantId is string;
     }
 
-    // Tenant-scoped payment ledger (never hard-deleted)
+    // Tenant-scoped payment ledger (hard-deleted on Clear All Data)
     match /payments/{docId} {
       allow read: if isWithinWindow();
       allow create, update: if isWithinWindow()
           && hasTenantId()
           && request.resource.data.amount is number
           && request.resource.data.amount > 0;
-      allow delete: if false;
+      allow delete: if isWithinWindow()
+          && resource.data.tenantId is string;
+    }
+
+    // Tenant-scoped muster settlement reports (hard-deleted on Clear All Data)
+    match /settlement_records/{docId} {
+      allow read: if isWithinWindow();
+      allow create, update: if isWithinWindow() && hasTenantId();
+      allow delete: if isWithinWindow()
+          && resource.data.tenantId is string;
     }
 
     // Tenant-scoped incremental cloud backups

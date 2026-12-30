@@ -79,12 +79,13 @@ class DairyFeedApp extends StatelessWidget {
       value: appState,
       child: Consumer<AppState>(
         builder: (context, state, _) {
+          AppTheme.activePreset = state.themePreset;
           return MaterialApp(
             title: state.strings.appTitle,
             debugShowCheckedModeBanner: false,
             themeMode: state.themeMode,
-            theme: AppTheme.lightTheme(),
-            darkTheme: AppTheme.darkTheme(),
+            theme: AppTheme.lightTheme(state.themePreset),
+            darkTheme: AppTheme.darkTheme(state.themePreset),
             locale: Locale(state.language.code),
             supportedLocales: const [
               Locale('en'),
@@ -126,10 +127,12 @@ class _MobileViewportFrame extends StatelessWidget {
 
         final theme = Theme.of(context);
         final isDark = theme.brightness == Brightness.dark;
-        final outerBg =
-            isDark ? const Color(0xFF0E080B) : const Color(0xFFFCEEF3);
-        final borderColor =
-            isDark ? const Color(0xFF3A2830) : const Color(0xFFE8CCD7);
+        final frameColors = AppTheme.outerFrameColors(
+          theme.brightness,
+          context.watch<AppState>().themePreset,
+        );
+        final outerBg = frameColors.background;
+        final borderColor = frameColors.border;
         final frameWidth = constraints.maxWidth < _maxMobileWidth
             ? constraints.maxWidth
             : _maxMobileWidth;

@@ -5,6 +5,7 @@ enum ReportPeriodType {
   muster,
   month,
   year,
+  customRange,
 }
 
 class MemberReportRow {
@@ -36,6 +37,8 @@ class PeriodReportData {
     required this.totalPaymentsAmount,
     required this.totalPendingBalance,
     required this.memberRows,
+    this.startDate,
+    this.endDate,
   });
 
   final ReportPeriodType periodType;
@@ -45,4 +48,13 @@ class PeriodReportData {
   final double totalPaymentsAmount;
   final double totalPendingBalance;
   final List<MemberReportRow> memberRows;
+  final DateTime? startDate;
+  final DateTime? endDate;
+
+  int? get daySpan {
+    if (startDate == null || endDate == null) return null;
+    final start = DateTime(startDate!.year, startDate!.month, startDate!.day);
+    final end = DateTime(endDate!.year, endDate!.month, endDate!.day);
+    return end.difference(start).inDays.abs() + 1;
+  }
 }

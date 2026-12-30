@@ -200,6 +200,9 @@ class InMemoryDairyRepository implements DairyRepository {
                     phone: phone.trim().isEmpty ? m.phone : phone.trim(),
                     email: cleanEmail,
                     password: password,
+                    passwordVersion: password != m.password
+                        ? m.passwordVersion + 1
+                        : m.passwordVersion,
                   )
                 : m,
           )
@@ -234,6 +237,9 @@ class InMemoryDairyRepository implements DairyRepository {
           .toList(),
       payments:
           _snapshot.payments.where((p) => p.tenantId != tenantId).toList(),
+      settlementRecords: _snapshot.settlementRecords
+          .where((s) => s.tenantId != tenantId)
+          .toList(),
     );
   }
 
@@ -502,6 +508,7 @@ class InMemoryDairyRepository implements DairyRepository {
       unitPrice: unitPrice,
       stockQty: initialStock,
       lowStockThreshold: lowStockThreshold < 0 ? 0 : lowStockThreshold,
+      maxStockQty: initialStock > 0 ? initialStock : 0,
       updatedAt: today,
       stockLots: initialLots,
     );
@@ -582,12 +589,42 @@ class InMemoryDairyRepository implements DairyRepository {
             stockQty: totalStock,
             unitPrice: activeRate,
             stockLots: currentLots,
+            maxStockQty: math.max(item.effectiveStockCapacity, totalStock),
             updatedAt: today,
           );
         }
         return item;
       }).toList(),
       restockEntries: [logEntry, ..._snapshot.restockEntries],
+    );
+  }
+
+  @override
+  void updateLowStockThreshold({
+    required String tenantId,
+    required String feedItemId,
+    required double lowStockThreshold,
+  }) {
+    if (lowStockThreshold < 0) {
+      throw ArgumentError('Low stock threshold cannot be negative');
+    }
+    final exists = _snapshot.feedItems.any(
+      (item) => item.id == feedItemId && item.tenantId == tenantId && !item.isDeleted,
+    );
+    if (!exists) {
+      throw ArgumentError('Feed item not found for tenant');
+    }
+    final today = _clockProvider();
+    _snapshot = _snapshot.copyWith(
+      feedItems: _snapshot.feedItems.map((item) {
+        if (item.id == feedItemId && item.tenantId == tenantId) {
+          return item.copyWith(
+            lowStockThreshold: lowStockThreshold,
+            updatedAt: today,
+          );
+        }
+        return item;
+      }).toList(),
     );
   }
 
@@ -694,6 +731,7 @@ class InMemoryDairyRepository implements DairyRepository {
             stockQty: newStock < 1e-6 ? 0.0 : newStock,
             unitPrice: nextActiveRate,
             stockLots: remainingLots,
+            maxStockQty: math.max(item.maxStockQty, item.effectiveStockCapacity),
             updatedAt: issuedDate,
           );
         }
@@ -861,6 +899,53 @@ class InMemoryDairyRepository implements DairyRepository {
   }
 
   @override
+  List<PaymentRecord> recordBulkPayments({
+    required String tenantId,
+    required String musterCycleId,
+    required List<BulkPaymentItem> entries,
+    required DateTime paymentDate,
+    required PaymentMode mode,
+  }) {
+    final cycleExists = _snapshot.musterCycles
+        .any((c) => c.id == musterCycleId && c.tenantId == tenantId);
+    if (!cycleExists) {
+      throw ArgumentError('Muster cycle not found for tenant');
+    }
+    if (entries.isEmpty) return const [];
+
+    // Validate all entries before mutating state so bulk settlement is atomic.
+    for (final entry in entries) {
+      if (entry.amount <= 0) {
+        throw ArgumentError('Payment amount must be positive');
+      }
+      final farmerExists = _snapshot.farmers.any(
+        (f) => !f.isDeleted && f.id == entry.farmerId && f.tenantId == tenantId,
+      );
+      if (!farmerExists) {
+        throw ArgumentError('Farmer not found for tenant: ${entry.farmerId}');
+      }
+    }
+
+    final created = <PaymentRecord>[
+      for (final entry in entries)
+        PaymentRecord(
+          id: _nextId('pay'),
+          tenantId: tenantId,
+          musterCycleId: musterCycleId,
+          farmerId: entry.farmerId,
+          amount: entry.amount,
+          paymentDate: paymentDate,
+          mode: mode,
+          note: entry.note.trim(),
+        ),
+    ];
+    _snapshot = _snapshot.copyWith(
+      payments: [...created.reversed, ..._snapshot.payments],
+    );
+    return created;
+  }
+
+  @override
   MusterCycle settleAndStartNextMusterCycle({
     required String tenantId,
     required String currentCycleId,
@@ -886,13 +971,18 @@ class InMemoryDairyRepository implements DairyRepository {
     final summaries = computeFarmerMusterSummaries(tenantId, currentCycleId);
     final closingByFarmer = <String, double>{};
     for (final s in summaries) {
+      final deferredFeed = s.issueEntries
+          .where((e) => e.deferToNextMuster)
+          .fold<double>(0.0, (sum, e) => sum + e.totalCost);
+      // In milkBillDeduction mode, skip non-deferred feed only when no explicit
+      // payment was recorded for this member, avoiding double deduction when
+      // settling via Bulk Settle.
       final cycleFeedForCarry = isMilkBillOnly
-          ? s.issueEntries
-              .where((e) => e.deferToNextMuster)
-              .fold<double>(0.0, (sum, e) => sum + e.totalCost)
+          ? (s.paymentsReceived > 0.01 ? s.feedTakenAmount : deferredFeed)
           : s.feedTakenAmount;
-      closingByFarmer[s.farmer.id] =
+      final rawClosing =
           s.openingCarryForward + cycleFeedForCarry - s.paymentsReceived;
+      closingByFarmer[s.farmer.id] = rawClosing.abs() < 0.01 ? 0.0 : rawClosing;
     }
     final totalOpening =
         summaries.fold(0.0, (sum, s) => sum + s.openingCarryForward);
@@ -942,6 +1032,201 @@ class InMemoryDairyRepository implements DairyRepository {
   }
 
   @override
+  MusterSettlementRecord recordMusterSettlement({
+    required String tenantId,
+    required String musterCycleId,
+    required String periodLabel,
+    required DateTime startDate,
+    required DateTime endDate,
+    required MusterCuttingMode cuttingMode,
+    required PaymentMode paymentMode,
+    required List<MusterSettlementMemberLine> memberLines,
+  }) {
+    for (final line in memberLines) {
+      if (line.cutBags < -0.001 || line.cutAmount < -0.01) {
+        throw ArgumentError('Cut bags/amount cannot be negative');
+      }
+      if (line.cutBags > line.totalBags + 0.001) {
+        throw ArgumentError(
+          'Cut bags (${line.cutBags}) exceed available bags (${line.totalBags}) for ${line.farmerNameEn}',
+        );
+      }
+      if (line.cutAmount > line.totalAmount + 0.01) {
+        throw ArgumentError(
+          'Cut amount exceeds available pending amount for ${line.farmerNameEn}',
+        );
+      }
+    }
+
+    final now = _clockProvider();
+    final recordId = _nextId('stl');
+    final startDay = DateTime(startDate.year, startDate.month, startDate.day);
+    final endDay = DateTime(endDate.year, endDate.month, endDate.day, 23, 59, 59, 999);
+
+    final updatedIssues = List<FeedIssueEntry>.from(_snapshot.feedIssues);
+    final createdPayments = <PaymentRecord>[];
+
+    for (final line in memberLines) {
+      if (line.cutAmount > 0.009) {
+        createdPayments.add(
+          PaymentRecord(
+            id: _nextId('pay'),
+            tenantId: tenantId,
+            musterCycleId: musterCycleId,
+            farmerId: line.farmerId,
+            amount: line.cutAmount,
+            paymentDate: now,
+            mode: paymentMode,
+            note: 'Muster Cut ($periodLabel)',
+          ),
+        );
+      }
+
+      if (line.cutBags <= 0.001 && line.cutAmount <= 0.009) continue;
+
+      // Explicit bag selection from the Details popup (preserves exact chosen
+      // dates and each bag's original rate).
+      if (line.selectedIssueCuts.isNotEmpty) {
+        final byId = <String, int>{};
+        for (var i = 0; i < updatedIssues.length; i++) {
+          final issue = updatedIssues[i];
+          if (issue.tenantId == tenantId &&
+              issue.farmerId == line.farmerId &&
+              !issue.isFullySettled) {
+            byId[issue.id] = i;
+          }
+        }
+        line.selectedIssueCuts.forEach((issueId, cutQty) {
+          if (cutQty <= 0.001) return;
+          final idx = byId[issueId];
+          if (idx == null) return;
+          final issue = updatedIssues[idx];
+          final avail = issue.remainingUnsettledQty;
+          final take = math.min(cutQty, avail);
+          if (take > 0.001) {
+            updatedIssues[idx] = issue.copyWith(
+              settledQty: (issue.settledQty + take).clamp(0.0, issue.quantity),
+              settledInRecordId: recordId,
+            );
+          }
+        });
+        continue;
+      }
+
+      // Default: mark unsettled issues oldest-first (FIFO) within the period,
+      // breaking same-timestamp ties deterministically by ID.
+      final candidateIndices = <int>[];
+      for (var i = 0; i < updatedIssues.length; i++) {
+        final issue = updatedIssues[i];
+        if (issue.tenantId != tenantId ||
+            issue.farmerId != line.farmerId ||
+            issue.isFullySettled) {
+          continue;
+        }
+        final inRange = !issue.issuedDate.isBefore(startDay) &&
+            !issue.issuedDate.isAfter(endDay);
+        if (inRange) {
+          candidateIndices.add(i);
+        }
+      }
+      // Fallback: if selected muster uses cycle ID matching issues outside dates.
+      if (candidateIndices.isEmpty) {
+        for (var i = 0; i < updatedIssues.length; i++) {
+          final issue = updatedIssues[i];
+          if (issue.tenantId == tenantId &&
+              issue.farmerId == line.farmerId &&
+              issue.musterCycleId == musterCycleId &&
+              !issue.isFullySettled) {
+            candidateIndices.add(i);
+          }
+        }
+      }
+      candidateIndices.sort((a, b) {
+        final cmp = updatedIssues[a].issuedDate.compareTo(
+              updatedIssues[b].issuedDate,
+            );
+        return cmp != 0
+            ? cmp
+            : updatedIssues[a].id.compareTo(updatedIssues[b].id);
+      });
+
+      if (cuttingMode == MusterCuttingMode.bagWise) {
+        var remainingBags = line.cutBags;
+        for (final idx in candidateIndices) {
+          if (remainingBags <= 0.001) break;
+          final issue = updatedIssues[idx];
+          final avail = issue.remainingUnsettledQty;
+          final take = math.min(remainingBags, avail);
+          if (take > 0.001) {
+            updatedIssues[idx] = issue.copyWith(
+              settledQty: (issue.settledQty + take).clamp(0.0, issue.quantity),
+              settledInRecordId: recordId,
+            );
+            remainingBags -= take;
+          }
+        }
+      } else {
+        var remainingAmount = line.cutAmount;
+        for (final idx in candidateIndices) {
+          if (remainingAmount <= 0.01) break;
+          final issue = updatedIssues[idx];
+          final availAmt = issue.remainingUnsettledAmount;
+          if (availAmt <= 0.001 || issue.unitPrice <= 0) continue;
+          final takeAmt = math.min(remainingAmount, availAmt);
+          final takeQty = availAmt > 0
+              ? issue.remainingUnsettledQty * (takeAmt / availAmt)
+              : 0.0;
+          updatedIssues[idx] = issue.copyWith(
+            settledQty: (issue.settledQty + takeQty).clamp(0.0, issue.quantity),
+            settledInRecordId: recordId,
+          );
+          remainingAmount -= takeAmt;
+        }
+      }
+    }
+
+    final totalBags =
+        memberLines.fold<double>(0.0, (s, l) => s + l.totalBags);
+    final totalAmount =
+        memberLines.fold<double>(0.0, (s, l) => s + l.totalAmount);
+    final totalCutBags =
+        memberLines.fold<double>(0.0, (s, l) => s + l.cutBags);
+    final totalCutAmount =
+        memberLines.fold<double>(0.0, (s, l) => s + l.cutAmount);
+    final totalPendingBags =
+        memberLines.fold<double>(0.0, (s, l) => s + l.pendingBags);
+    final totalPendingAmount =
+        memberLines.fold<double>(0.0, (s, l) => s + l.pendingAmount);
+
+    final record = MusterSettlementRecord(
+      id: recordId,
+      tenantId: tenantId,
+      musterCycleId: musterCycleId,
+      periodLabel: periodLabel,
+      startDate: startDate,
+      endDate: endDate,
+      settledAt: now,
+      cuttingMode: cuttingMode,
+      paymentMode: paymentMode,
+      totalMembers: memberLines.length,
+      totalBags: totalBags,
+      totalAmount: totalAmount,
+      totalCutBags: totalCutBags,
+      totalCutAmount: totalCutAmount,
+      totalPendingBags: totalPendingBags,
+      totalPendingAmount: totalPendingAmount,
+      memberLines: memberLines,
+    );
+
+    _snapshot = _snapshot.copyWith(
+      feedIssues: updatedIssues,
+      payments: [...createdPayments.reversed, ..._snapshot.payments],
+      settlementRecords: [record, ..._snapshot.settlementRecords],
+    );
+    return record;
+  }
+
+  @override
   void updateTenantSettings({
     required String tenantId,
     String? dairyNameEn,
@@ -950,8 +1235,15 @@ class InMemoryDairyRepository implements DairyRepository {
     required String ownerOrManagerName,
     required String contactNo,
     required MusterFrequency musterFrequency,
+    MusterCuttingMode? cuttingMode,
     DairyPaymentCollectionMode? paymentCollectionMode,
     List<int>? musterPaymentDays,
+    WhatsAppSendMode? whatsappSendMode,
+    String? whatsappWebhookUrl,
+    String? whatsappFestivalMessage,
+    SmsSendMode? smsSendMode,
+    String? smsWebhookUrl,
+    String? smsFestivalMessage,
     String? activeManagerId,
   }) {
     final cleanOwner = ownerOrManagerName.trim();
@@ -989,8 +1281,22 @@ class InMemoryDairyRepository implements DairyRepository {
         ownerName: cleanOwner,
         phone: cleanPhone,
         musterFrequency: musterFrequency,
+        cuttingMode: cuttingMode ?? t.cuttingMode,
         paymentCollectionMode: paymentCollectionMode ?? t.paymentCollectionMode,
         musterPaymentDays: musterPaymentDays ?? t.musterPaymentDays,
+        whatsappSendMode: whatsappSendMode ?? t.whatsappSendMode,
+        whatsappWebhookUrl: whatsappWebhookUrl != null
+            ? whatsappWebhookUrl.trim()
+            : t.whatsappWebhookUrl,
+        whatsappFestivalMessage: whatsappFestivalMessage != null
+            ? whatsappFestivalMessage.trim()
+            : t.whatsappFestivalMessage,
+        smsSendMode: smsSendMode ?? t.smsSendMode,
+        smsWebhookUrl:
+            smsWebhookUrl != null ? smsWebhookUrl.trim() : t.smsWebhookUrl,
+        smsFestivalMessage: smsFestivalMessage != null
+            ? smsFestivalMessage.trim()
+            : t.smsFestivalMessage,
       );
     }).toList();
 
@@ -1079,13 +1385,16 @@ class InMemoryDairyRepository implements DairyRepository {
           final prevCycleId = orderedCycles[i].id;
           final key = '$prevCycleId::${farmer.id}';
           final prevIssues = issuesByCycleFarmer[key] ?? const [];
-          final prevFeed = isMilkBillOnly
-              ? prevIssues
-                  .where((e) => e.deferToNextMuster)
-                  .fold<double>(0.0, (sum, e) => sum + e.totalCost)
-              : prevIssues.fold<double>(0.0, (sum, e) => sum + e.totalCost);
           final prevPaid = (paymentsByCycleFarmer[key] ?? const [])
               .fold<double>(0.0, (sum, p) => sum + p.amount);
+          final allPrevFeed =
+              prevIssues.fold<double>(0.0, (sum, e) => sum + e.totalCost);
+          final deferredPrevFeed = prevIssues
+              .where((e) => e.deferToNextMuster)
+              .fold<double>(0.0, (sum, e) => sum + e.totalCost);
+          final prevFeed = isMilkBillOnly
+              ? (prevPaid > 0.01 ? allPrevFeed : deferredPrevFeed)
+              : allPrevFeed;
           carryForward = carryForward + prevFeed - prevPaid;
         }
       }
@@ -1103,12 +1412,14 @@ class InMemoryDairyRepository implements DairyRepository {
           cycleIssues.fold<double>(0.0, (sum, e) => sum + e.totalCost);
       final paid =
           cyclePayments.fold<double>(0.0, (sum, p) => sum + p.amount);
-      final netPending = math.max(0.0, carryForward + feedTaken - paid);
+      final cleanedCarry = carryForward.abs() < 0.01 ? 0.0 : carryForward;
+      final rawPending = cleanedCarry + feedTaken - paid;
+      final netPending = rawPending <= 0.01 ? 0.0 : rawPending;
 
       return FarmerMusterSummary(
         farmer: farmer,
         musterCycleId: musterCycleId,
-        openingCarryForward: math.max(0.0, carryForward),
+        openingCarryForward: cleanedCarry,
         feedTakenAmount: feedTaken,
         paymentsReceived: paid,
         netPendingBalance: netPending,
@@ -1300,15 +1611,117 @@ class InMemoryDairyRepository implements DairyRepository {
   }
 
   @override
+  Map<String, dynamic> exportFullTenantBackupData(String tenantId) {
+    final tenant = _snapshot.tenants.cast<DairyTenant?>().firstWhere(
+          (t) => t?.id == tenantId,
+          orElse: () => null,
+        );
+    if (tenant == null) {
+      throw ArgumentError('Tenant not found');
+    }
+    // Full database export for the tenant (all non-deleted records, no secrets).
+    final managers = _snapshot.managers
+        .where((m) => !m.isDeleted && m.tenantId == tenantId)
+        .map((m) {
+          final map = m.toMap();
+          map.remove('password');
+          return map;
+        })
+        .toList();
+    final farmers = _snapshot.farmers
+        .where((f) => !f.isDeleted && f.tenantId == tenantId)
+        .map((f) => f.toMap())
+        .toList();
+    final feedItems = _snapshot.feedItems
+        .where((f) => !f.isDeleted && f.tenantId == tenantId)
+        .map((f) => f.toMap())
+        .toList();
+    final musterCycles = _snapshot.musterCycles
+        .where((c) => c.tenantId == tenantId)
+        .map((c) => c.toMap())
+        .toList();
+    final feedIssues = _snapshot.feedIssues
+        .where((e) => e.tenantId == tenantId)
+        .map((e) => e.toMap())
+        .toList();
+    final restockEntries = _snapshot.restockEntries
+        .where((r) => r.tenantId == tenantId)
+        .map((r) => r.toMap())
+        .toList();
+    final payments = _snapshot.payments
+        .where((p) => p.tenantId == tenantId)
+        .map((p) => p.toMap())
+        .toList();
+    final settlementRecords = _snapshot.settlementRecords
+        .where((s) => s.tenantId == tenantId)
+        .map((s) => s.toMap())
+        .toList();
+
+    final tenantMap = tenant.toMap()
+      ..remove('whatsappWebhookUrl')
+      ..remove('smsWebhookUrl');
+
+    return {
+      'tenantId': tenant.id,
+      'tenant': tenantMap,
+      'managers': managers,
+      'farmers': farmers,
+      'feedItems': feedItems,
+      'musterCycles': musterCycles,
+      'feedIssues': feedIssues,
+      'restockEntries': restockEntries,
+      'payments': payments,
+      'settlementRecords': settlementRecords,
+      'counts': {
+        'managers': managers.length,
+        'farmers': farmers.length,
+        'feedItems': feedItems.length,
+        'musterCycles': musterCycles.length,
+        'feedIssues': feedIssues.length,
+        'restockEntries': restockEntries.length,
+        'payments': payments.length,
+        'settlementRecords': settlementRecords.length,
+      },
+    };
+  }
+
+  @override
   bool restoreTenantBackupData({
     required String tenantId,
     required Map<String, dynamic> backupMap,
   }) {
     final rawTenant = backupMap['tenant'];
     if (rawTenant is! Map) return false;
-    final parsedTenant =
+
+    final existingTenant = _snapshot.tenants.cast<DairyTenant?>().firstWhere(
+          (t) => t?.id == tenantId,
+          orElse: () => null,
+        );
+    final parsedTenantBase =
         DairyTenant.fromMap(Map<String, dynamic>.from(rawTenant))
             .copyWith(id: tenantId);
+    // Preserve local webhook secrets when restoring scrubbed backups.
+    final parsedTenant = parsedTenantBase.copyWith(
+      whatsappWebhookUrl: parsedTenantBase.whatsappWebhookUrl.isNotEmpty
+          ? parsedTenantBase.whatsappWebhookUrl
+          : (existingTenant?.whatsappWebhookUrl ?? ''),
+      smsWebhookUrl: parsedTenantBase.smsWebhookUrl.isNotEmpty
+          ? parsedTenantBase.smsWebhookUrl
+          : (existingTenant?.smsWebhookUrl ?? ''),
+    );
+
+    final existingManagers = _snapshot.managers
+        .where((m) => m.tenantId == tenantId)
+        .toList();
+    final existingPasswordById = {
+      for (final m in existingManagers)
+        if (m.password.isNotEmpty) m.id: m.password,
+    };
+    final existingPasswordByEmail = {
+      for (final m in existingManagers)
+        if (m.email.isNotEmpty && m.password.isNotEmpty)
+          m.email.toLowerCase(): m.password,
+    };
 
     List<T> parseList<T>(
       String key,
@@ -1324,7 +1737,14 @@ class InMemoryDairyRepository implements DairyRepository {
 
     final restoredManagers = parseList(
       'managers',
-      (m) => ManagerProfile.fromMap({...m, 'tenantId': tenantId}),
+      (m) {
+        final parsed = ManagerProfile.fromMap({...m, 'tenantId': tenantId});
+        if (parsed.password.isNotEmpty) return parsed;
+        final preserved = existingPasswordById[parsed.id] ??
+            existingPasswordByEmail[parsed.email.toLowerCase()] ??
+            '';
+        return parsed.copyWith(password: preserved);
+      },
     );
     final restoredFarmers = parseList(
       'farmers',
@@ -1349,6 +1769,10 @@ class InMemoryDairyRepository implements DairyRepository {
     final restoredPayments = parseList(
       'payments',
       (m) => PaymentRecord.fromMap({...m, 'tenantId': tenantId}),
+    );
+    final restoredSettlements = parseList(
+      'settlementRecords',
+      (m) => MusterSettlementRecord.fromMap({...m, 'tenantId': tenantId}),
     );
 
     _snapshot = _snapshot.copyWith(
@@ -1384,8 +1808,47 @@ class InMemoryDairyRepository implements DairyRepository {
         ..._snapshot.payments.where((p) => p.tenantId != tenantId),
         ...restoredPayments,
       ],
+      settlementRecords: [
+        ..._snapshot.settlementRecords.where((s) => s.tenantId != tenantId),
+        ...restoredSettlements,
+      ],
     );
     return true;
+  }
+
+  @override
+  Future<void> clearAllTenantData(String tenantId) async {
+    final tenant = _snapshot.tenants.cast<DairyTenant?>().firstWhere(
+          (t) => t?.id == tenantId,
+          orElse: () => null,
+        );
+    if (tenant == null) {
+      throw ArgumentError('Tenant not found');
+    }
+    final freshCycle = _buildCycleForDate(
+      tenantId,
+      _clockProvider(),
+      MusterStatus.active,
+      frequency: tenant.musterFrequency,
+    );
+    _snapshot = _snapshot.copyWith(
+      farmers: _snapshot.farmers.where((f) => f.tenantId != tenantId).toList(),
+      feedItems:
+          _snapshot.feedItems.where((f) => f.tenantId != tenantId).toList(),
+      feedIssues:
+          _snapshot.feedIssues.where((i) => i.tenantId != tenantId).toList(),
+      restockEntries:
+          _snapshot.restockEntries.where((r) => r.tenantId != tenantId).toList(),
+      payments:
+          _snapshot.payments.where((p) => p.tenantId != tenantId).toList(),
+      settlementRecords: _snapshot.settlementRecords
+          .where((s) => s.tenantId != tenantId)
+          .toList(),
+      musterCycles: [
+        ..._snapshot.musterCycles.where((c) => c.tenantId != tenantId),
+        freshCycle,
+      ],
+    );
   }
 
   @override

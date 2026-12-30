@@ -8,6 +8,9 @@ abstract class PreferencesService {
   Future<ThemeMode> loadThemeMode();
   Future<void> saveThemeMode(ThemeMode mode);
 
+  Future<AppThemePreset> loadThemePreset();
+  Future<void> saveThemePreset(AppThemePreset preset);
+
   Future<AppLanguage> loadLanguage();
   Future<void> saveLanguage(AppLanguage language);
 
@@ -16,10 +19,14 @@ abstract class PreferencesService {
 
   Future<String> loadAdminName();
   Future<void> saveAdminName(String name);
+
+  Future<bool> loadAppLockEnabled();
+  Future<void> saveAppLockEnabled(bool enabled);
 }
 
 class SharedPreferencesService implements PreferencesService {
   static const _keyTheme = 'dairy_theme_mode';
+  static const _keyThemePreset = 'dairy_theme_preset';
   static const _keyLanguage = 'dairy_language';
   static const _keyIsAuthenticated = 'dairy_is_authenticated';
   static const _keyRole = 'dairy_user_role';
@@ -28,6 +35,8 @@ class SharedPreferencesService implements PreferencesService {
   static const _keyManagerId = 'dairy_active_manager_id';
   static const _keyUserEmail = 'dairy_user_email';
   static const _keyAdminName = 'dairy_super_admin_name';
+  static const _keyAppLockEnabled = 'dairy_app_lock_enabled';
+  static const _keySessionPasswordVersion = 'dairy_session_password_version';
 
   @override
   Future<ThemeMode> loadThemeMode() async {
@@ -40,6 +49,22 @@ class SharedPreferencesService implements PreferencesService {
   Future<void> saveThemeMode(ThemeMode mode) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyTheme, mode.name);
+  }
+
+  @override
+  Future<AppThemePreset> loadThemePreset() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyThemePreset);
+    for (final preset in AppThemePreset.values) {
+      if (preset.name == raw) return preset;
+    }
+    return AppThemePreset.skyBlue;
+  }
+
+  @override
+  Future<void> saveThemePreset(AppThemePreset preset) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyThemePreset, preset.name);
   }
 
   @override
@@ -72,6 +97,7 @@ class SharedPreferencesService implements PreferencesService {
     final tenantId = prefs.getString(_keyTenantId) ?? '';
     final managerId = prefs.getString(_keyManagerId);
     final userEmail = prefs.getString(_keyUserEmail);
+    final pwdVer = prefs.getInt(_keySessionPasswordVersion);
     return UserSession(
       isAuthenticated: isAuthenticated,
       role: role,
@@ -79,6 +105,7 @@ class SharedPreferencesService implements PreferencesService {
       activeTenantId: tenantId,
       activeManagerId: managerId,
       userEmail: userEmail,
+      sessionPasswordVersion: pwdVer,
     );
   }
 
@@ -99,6 +126,14 @@ class SharedPreferencesService implements PreferencesService {
     } else {
       await prefs.remove(_keyUserEmail);
     }
+    if (session.sessionPasswordVersion != null) {
+      await prefs.setInt(
+        _keySessionPasswordVersion,
+        session.sessionPasswordVersion!,
+      );
+    } else {
+      await prefs.remove(_keySessionPasswordVersion);
+    }
   }
 
   @override
@@ -116,5 +151,17 @@ class SharedPreferencesService implements PreferencesService {
     } else {
       await prefs.setString(_keyAdminName, trimmed);
     }
+  }
+
+  @override
+  Future<bool> loadAppLockEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_keyAppLockEnabled) ?? false;
+  }
+
+  @override
+  Future<void> saveAppLockEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyAppLockEnabled, enabled);
   }
 }

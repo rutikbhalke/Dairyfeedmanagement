@@ -35,6 +35,14 @@ class _InMemoryPreferencesService implements PreferencesService {
   @override
   Future<void> saveThemeMode(ThemeMode mode) async => _theme = mode;
 
+  AppThemePreset _preset = AppThemePreset.skyBlue;
+
+  @override
+  Future<AppThemePreset> loadThemePreset() async => _preset;
+
+  @override
+  Future<void> saveThemePreset(AppThemePreset preset) async => _preset = preset;
+
   String _adminName = '';
 
   @override
@@ -42,6 +50,12 @@ class _InMemoryPreferencesService implements PreferencesService {
 
   @override
   Future<void> saveAdminName(String name) async => _adminName = name;
+
+  bool _appLock = false;
+  @override
+  Future<bool> loadAppLockEnabled() async => _appLock;
+  @override
+  Future<void> saveAppLockEnabled(bool enabled) async => _appLock = enabled;
 }
 
 void main() {
@@ -160,8 +174,11 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
 
-    await tester.drag(find.byType(ListView).last, const Offset(0, -400));
+    await tester.drag(find.byType(ListView).last, const Offset(0, -900));
     await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView).last, const Offset(0, -900));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Logout'));
     await tester.tap(find.text('Logout'));
     await tester.pumpAndSettle();
 
@@ -291,8 +308,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.settings_rounded));
     await tester.pumpAndSettle();
-    await tester.drag(find.byType(ListView).last, const Offset(0, -400));
+    await tester.drag(find.byType(ListView).last, const Offset(0, -900));
     await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView).last, const Offset(0, -900));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Logout'));
     await tester.tap(find.text('Logout'));
     await tester.pumpAndSettle();
 
@@ -345,9 +365,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(appState.activeTenant?.name, 'Krishna Agro Feed');
     expect(appState.activeTenant?.marathiName, 'Krishna Agro Feed');
-    await tester.ensureVisible(find.byType(SwitchListTile));
+    await tester.ensureVisible(find.byType(SwitchListTile).first);
     await tester.pumpAndSettle();
-    await tester.tap(find.byType(SwitchListTile));
+    await tester.tap(find.byType(SwitchListTile).first);
     await tester.pumpAndSettle();
     expect(appState.themeMode, ThemeMode.dark);
     await tester.pageBack();
@@ -439,7 +459,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.drag(find.byType(ListView).last, const Offset(0, -250));
     await tester.pumpAndSettle();
-    expect(find.text('Share Hishob on WhatsApp'), findsOneWidget);
+    expect(find.text('Share Statement on WhatsApp'), findsOneWidget);
     expect(find.textContaining('Cattle'), findsNothing);
     await tester.pageBack();
     await tester.pumpAndSettle();
@@ -620,37 +640,28 @@ void main() {
     // After old lot exhausted, remaining 40 bags are now active at ₹1,800
     expect(find.textContaining('₹1,800 / 40 kg Bag'), findsOneWidget);
 
-    // Open Reports tab, verify 1-year dropdown history & group-only register format
+    // Open Reports tab, verify clean 2-tab UI, summary dashboard & A4 Print / Share PDF
     await tester.tap(find.text('Reports'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Member-wise Report'), findsNothing);
-    expect(find.textContaining('1. FINANCIAL PERFORMANCE SUMMARY'), findsOneWidget);
-    expect(find.textContaining('2. FEED REGISTER'), findsOneWidget);
-    expect(find.byKey(const Key('share_pdf_whatsapp_btn')), findsOneWidget);
+    expect(find.byKey(const Key('reports_mode_switcher')), findsOneWidget);
+    expect(find.text('Total Bags'), findsOneWidget);
+    expect(find.text('Total Paid'), findsOneWidget);
+    expect(find.text('Feed Amount'), findsOneWidget);
+    expect(find.text('Remaining'), findsWidgets);
+    expect(find.byKey(const Key('reports_all_print_btn')), findsOneWidget);
+    expect(find.byKey(const Key('reports_all_share_pdf_btn')), findsOneWidget);
     expect(appState.reportAvailableMusterCycles.length, greaterThanOrEqualTo(24));
     expect(appState.reportAvailableMonths.length, greaterThanOrEqualTo(13));
     expect(appState.reportAvailableYears.length, greaterThanOrEqualTo(2));
-    await tester.tap(find.text('Year'));
+    await tester.tap(find.text('Member Report'));
     await tester.pumpAndSettle();
-    final currentYear = DateTime.now().year;
-    await tester.tap(find.text('$currentYear').first);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('dropdown_search_field')), findsOneWidget);
-    expect(find.text('${currentYear - 1}'), findsOneWidget);
-    await tester.tap(find.text('$currentYear').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Muster'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('View & Print'));
-    await tester.pumpAndSettle();
-    expect(find.text('Printable Report'), findsOneWidget);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('reports_member_dropdown')), findsOneWidget);
 
-    // Verify Muster switcher dropdown exists on Muster tab
+    // Verify unified Muster/Date picker & mini-dashboard exist on Muster tab
     await tester.tap(find.byType(NavigationDestination).at(3));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('muster_cycle_switcher')), findsOneWidget);
+    expect(find.byKey(const Key('muster_unified_period_btn')), findsOneWidget);
+    expect(find.byKey(const Key('muster_mini_dashboard')), findsOneWidget);
 
     // Simulate License Expiry -> shows Lock Screen WITHOUT demo chip -> activate manually
     final krishnaTenant = appState.tenants.first;
@@ -679,7 +690,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.settings_rounded));
     await tester.pumpAndSettle();
-    await tester.drag(find.byType(ListView).last, const Offset(0, -600));
+    await tester.drag(find.byType(ListView).last, const Offset(0, -1000));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView).last, const Offset(0, -1000));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Logout'));
     await tester.tap(find.text('Logout'));

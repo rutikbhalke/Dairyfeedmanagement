@@ -19,6 +19,11 @@ enum MusterStatus {
   settled,
 }
 
+enum MusterCuttingMode {
+  bagWise,
+  moneyWise,
+}
+
 typedef MusterSlotBounds = ({DateTime start, DateTime end, MusterHalf half});
 
 /// Calendar rules for month-wise musters handling 28, 29 (leap year), 30, and 31-day months.
@@ -317,4 +322,175 @@ class MusterCycleTotals {
   final double totalPaymentsReceived;
   final double totalNetPendingBalance;
   final int activeFarmerCount;
+}
+
+class MusterSettlementMemberLine {
+  const MusterSettlementMemberLine({
+    required this.farmerId,
+    required this.farmerNameEn,
+    required this.farmerNameMr,
+    required this.memberCode,
+    required this.totalBags,
+    required this.totalAmount,
+    required this.cutBags,
+    required this.cutAmount,
+    required this.pendingBags,
+    required this.pendingAmount,
+    this.selectedIssueCuts = const {},
+  });
+
+  final String farmerId;
+  final String farmerNameEn;
+  final String farmerNameMr;
+  final String memberCode;
+  final double totalBags;
+  final double totalAmount;
+  final double cutBags;
+  final double cutAmount;
+  final double pendingBags;
+  final double pendingAmount;
+
+  /// Optional exact per-issue bag quantities selected by the user in the
+  /// Details popup (`issueId -> cutQty`). When empty, oldest-first FIFO is used.
+  final Map<String, double> selectedIssueCuts;
+
+  Map<String, dynamic> toMap() => {
+        'farmerId': farmerId,
+        'farmerNameEn': farmerNameEn,
+        'farmerNameMr': farmerNameMr,
+        'memberCode': memberCode,
+        'totalBags': totalBags,
+        'totalAmount': totalAmount,
+        'cutBags': cutBags,
+        'cutAmount': cutAmount,
+        'pendingBags': pendingBags,
+        'pendingAmount': pendingAmount,
+        if (selectedIssueCuts.isNotEmpty)
+          'selectedIssueCuts': selectedIssueCuts,
+      };
+
+  factory MusterSettlementMemberLine.fromMap(Map<String, dynamic> map) {
+    final rawSel = map['selectedIssueCuts'];
+    final parsedSel = <String, double>{};
+    if (rawSel is Map) {
+      rawSel.forEach((k, v) {
+        final qty = parseModelDouble(v);
+        if (qty > 0.001) parsedSel[k.toString()] = qty;
+      });
+    }
+    return MusterSettlementMemberLine(
+      farmerId: (map['farmerId'] ?? '').toString(),
+      farmerNameEn: (map['farmerNameEn'] ?? '').toString(),
+      farmerNameMr: (map['farmerNameMr'] ?? '').toString(),
+      memberCode: (map['memberCode'] ?? '').toString(),
+      totalBags: parseModelDouble(map['totalBags']),
+      totalAmount: parseModelDouble(map['totalAmount']),
+      cutBags: parseModelDouble(map['cutBags']),
+      cutAmount: parseModelDouble(map['cutAmount']),
+      pendingBags: parseModelDouble(map['pendingBags']),
+      pendingAmount: parseModelDouble(map['pendingAmount']),
+      selectedIssueCuts: parsedSel,
+    );
+  }
+}
+
+class MusterSettlementRecord {
+  const MusterSettlementRecord({
+    required this.id,
+    required this.tenantId,
+    required this.musterCycleId,
+    required this.periodLabel,
+    required this.startDate,
+    required this.endDate,
+    required this.settledAt,
+    required this.cuttingMode,
+    required this.paymentMode,
+    required this.totalMembers,
+    required this.totalBags,
+    required this.totalAmount,
+    required this.totalCutBags,
+    required this.totalCutAmount,
+    required this.totalPendingBags,
+    required this.totalPendingAmount,
+    required this.memberLines,
+  });
+
+  final String id;
+  final String tenantId;
+  final String musterCycleId;
+  final String periodLabel;
+  final DateTime startDate;
+  final DateTime endDate;
+  final DateTime settledAt;
+  final MusterCuttingMode cuttingMode;
+  final PaymentMode paymentMode;
+  final int totalMembers;
+  final double totalBags;
+  final double totalAmount;
+  final double totalCutBags;
+  final double totalCutAmount;
+  final double totalPendingBags;
+  final double totalPendingAmount;
+  final List<MusterSettlementMemberLine> memberLines;
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'tenantId': tenantId,
+        'musterCycleId': musterCycleId,
+        'periodLabel': periodLabel,
+        'startDate': startDate.toIso8601String(),
+        'endDate': endDate.toIso8601String(),
+        'settledAt': settledAt.toIso8601String(),
+        'cuttingMode': cuttingMode.name,
+        'paymentMode': paymentMode.name,
+        'totalMembers': totalMembers,
+        'totalBags': totalBags,
+        'totalAmount': totalAmount,
+        'totalCutBags': totalCutBags,
+        'totalCutAmount': totalCutAmount,
+        'totalPendingBags': totalPendingBags,
+        'totalPendingAmount': totalPendingAmount,
+        'memberLines': memberLines.map((l) => l.toMap()).toList(),
+      };
+
+  factory MusterSettlementRecord.fromMap(Map<String, dynamic> map) {
+    final rawLines = map['memberLines'];
+    final lines = rawLines is List
+        ? rawLines
+            .whereType<Map>()
+            .map(
+              (e) => MusterSettlementMemberLine.fromMap(
+                Map<String, dynamic>.from(e),
+              ),
+            )
+            .toList()
+        : const <MusterSettlementMemberLine>[];
+    return MusterSettlementRecord(
+      id: (map['id'] ?? '').toString(),
+      tenantId: (map['tenantId'] ?? '').toString(),
+      musterCycleId: (map['musterCycleId'] ?? '').toString(),
+      periodLabel: (map['periodLabel'] ?? '').toString(),
+      startDate: parseModelDate(map['startDate']),
+      endDate: parseModelDate(map['endDate']),
+      settledAt: parseModelDate(map['settledAt']),
+      cuttingMode: parseModelEnum(
+        MusterCuttingMode.values,
+        map['cuttingMode'],
+        MusterCuttingMode.bagWise,
+      ),
+      paymentMode: parseModelEnum(
+        PaymentMode.values,
+        map['paymentMode'],
+        PaymentMode.adjustment,
+      ),
+      totalMembers: (map['totalMembers'] as num?)?.toInt() ?? lines.length,
+      totalBags: parseModelDouble(map['totalBags']),
+      totalAmount: parseModelDouble(map['totalAmount']),
+      totalCutBags: parseModelDouble(map['totalCutBags']),
+      totalCutAmount: parseModelDouble(map['totalCutAmount']),
+      totalPendingBags: parseModelDouble(map['totalPendingBags']),
+      totalPendingAmount: parseModelDouble(map['totalPendingAmount']),
+      memberLines: lines,
+    );
+  }
 }

@@ -12,6 +12,7 @@ class DairyStateSnapshot {
     this.feedIssues = const [],
     this.restockEntries = const [],
     this.payments = const [],
+    this.settlementRecords = const [],
     this.adminNames = const {},
   });
 
@@ -23,6 +24,7 @@ class DairyStateSnapshot {
   final List<FeedIssueEntry> feedIssues;
   final List<StockRestockEntry> restockEntries;
   final List<PaymentRecord> payments;
+  final List<MusterSettlementRecord> settlementRecords;
   final Map<String, String> adminNames;
 
   DairyStateSnapshot copyWith({
@@ -34,6 +36,7 @@ class DairyStateSnapshot {
     List<FeedIssueEntry>? feedIssues,
     List<StockRestockEntry>? restockEntries,
     List<PaymentRecord>? payments,
+    List<MusterSettlementRecord>? settlementRecords,
     Map<String, String>? adminNames,
   }) {
     return DairyStateSnapshot(
@@ -45,6 +48,7 @@ class DairyStateSnapshot {
       feedIssues: feedIssues ?? this.feedIssues,
       restockEntries: restockEntries ?? this.restockEntries,
       payments: payments ?? this.payments,
+      settlementRecords: settlementRecords ?? this.settlementRecords,
       adminNames: adminNames ?? this.adminNames,
     );
   }
@@ -142,6 +146,12 @@ abstract class DairyRepository {
     String note = '',
   });
 
+  void updateLowStockThreshold({
+    required String tenantId,
+    required String feedItemId,
+    required double lowStockThreshold,
+  });
+
   FeedIssueEntry issueFeed({
     required String tenantId,
     required String musterCycleId,
@@ -191,9 +201,28 @@ abstract class DairyRepository {
     String note = '',
   });
 
+  List<PaymentRecord> recordBulkPayments({
+    required String tenantId,
+    required String musterCycleId,
+    required List<BulkPaymentItem> entries,
+    required DateTime paymentDate,
+    required PaymentMode mode,
+  });
+
   MusterCycle settleAndStartNextMusterCycle({
     required String tenantId,
     required String currentCycleId,
+  });
+
+  MusterSettlementRecord recordMusterSettlement({
+    required String tenantId,
+    required String musterCycleId,
+    required String periodLabel,
+    required DateTime startDate,
+    required DateTime endDate,
+    required MusterCuttingMode cuttingMode,
+    required PaymentMode paymentMode,
+    required List<MusterSettlementMemberLine> memberLines,
   });
 
   // Manager: Dairy profile & muster schedule settings
@@ -205,8 +234,15 @@ abstract class DairyRepository {
     required String ownerOrManagerName,
     required String contactNo,
     required MusterFrequency musterFrequency,
+    MusterCuttingMode? cuttingMode,
     DairyPaymentCollectionMode? paymentCollectionMode,
     List<int>? musterPaymentDays,
+    WhatsAppSendMode? whatsappSendMode,
+    String? whatsappWebhookUrl,
+    String? whatsappFestivalMessage,
+    SmsSendMode? smsSendMode,
+    String? smsWebhookUrl,
+    String? smsFestivalMessage,
     String? activeManagerId,
   });
 
@@ -219,10 +255,17 @@ abstract class DairyRepository {
 
   Map<String, dynamic> exportTenantBackupData(String tenantId);
 
+  Map<String, dynamic> exportFullTenantBackupData(String tenantId);
+
   bool restoreTenantBackupData({
     required String tenantId,
     required Map<String, dynamic> backupMap,
   });
+
+  /// Permanently removes all business data (members, feed stock, issues,
+  /// restocks, payments, settlement reports, and old muster cycles) for
+  /// [tenantId] while keeping the dairy profile, license, and manager logins.
+  Future<void> clearAllTenantData(String tenantId);
 
   // Ledger computations
   List<FarmerMusterSummary> computeFarmerMusterSummaries(
@@ -245,4 +288,16 @@ abstract class DairyRepository {
       false;
   Future<bool> loadMoreMusterCycles(String tenantId, {int limit = 24}) async =>
       false;
+}
+
+class BulkPaymentItem {
+  const BulkPaymentItem({
+    required this.farmerId,
+    required this.amount,
+    this.note = '',
+  });
+
+  final String farmerId;
+  final double amount;
+  final String note;
 }

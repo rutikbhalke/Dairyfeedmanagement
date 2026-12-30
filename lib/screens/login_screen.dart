@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import '../models/app_preferences.dart';
 import '../models/tenant_models.dart';
 import '../state/app_state.dart';
+import '../theme/app_theme.dart';
+import '../widgets/animated_ui.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -86,13 +88,15 @@ class _LoginScreenState extends State<LoginScreen> {
                   Container(
                     padding: const EdgeInsets.all(8),
                     decoration: BoxDecoration(
-                      color: scheme.primaryContainer,
+                      gradient: AppTheme.heroGradient(
+                        Theme.of(context).brightness,
+                      ),
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: Icon(
+                    child: const Icon(
                       Icons.storefront_rounded,
                       size: 20,
-                      color: scheme.primary,
+                      color: Colors.white,
                     ),
                   ),
                   const SizedBox(width: 10),
@@ -106,39 +110,18 @@ class _LoginScreenState extends State<LoginScreen> {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  InkWell(
-                    borderRadius: BorderRadius.circular(50),
+                  AnimatedLanguagePill(
+                    label: appState.language == AppLanguage.english
+                        ? 'मराठी'
+                        : 'EN',
                     onTap: () => appState.toggleLanguage(),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: scheme.surfaceContainerHighest,
-                        borderRadius: BorderRadius.circular(50),
-                      ),
-                      child: Text(
-                        appState.language == AppLanguage.english
-                            ? 'मराठी'
-                            : 'EN',
-                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              color: scheme.primary,
-                            ),
-                      ),
-                    ),
                   ),
-                  IconButton(
-                    onPressed: () => appState.toggleTheme(),
+                  AnimatedThemeIconButton(
+                    isLight: appState.themeMode == ThemeMode.light,
                     tooltip: appState.themeMode == ThemeMode.light
                         ? strings.darkMode
                         : strings.lightMode,
-                    icon: Icon(
-                      appState.themeMode == ThemeMode.light
-                          ? Icons.dark_mode_rounded
-                          : Icons.light_mode_rounded,
-                    ),
+                    onPressed: () => appState.toggleTheme(),
                   ),
                 ],
               ),
@@ -150,42 +133,76 @@ class _LoginScreenState extends State<LoginScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const SizedBox(height: 8),
-                    Center(
-                      child: Container(
-                        width: 68,
-                        height: 68,
-                        decoration: BoxDecoration(
-                          color: scheme.primaryContainer,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Icon(
-                          _selectedRole == UserRole.superAdmin
-                              ? Icons.admin_panel_settings_rounded
-                              : Icons.lock_person_rounded,
-                          size: 34,
-                          color: scheme.primary,
+                    EntranceFadeSlide(
+                      delayMs: 0,
+                      offsetY: 16,
+                      beginScale: 0.9,
+                      child: Center(
+                        child: AnimatedSheenSweep(
+                          borderRadius: BorderRadius.circular(22),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 260),
+                            curve: Curves.easeOutCubic,
+                            width: 74,
+                            height: 74,
+                            decoration: BoxDecoration(
+                              gradient: AppTheme.heroGradient(
+                                Theme.of(context).brightness,
+                              ),
+                              borderRadius: BorderRadius.circular(22),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: scheme.primary.withValues(alpha: 0.30),
+                                  blurRadius: 18,
+                                  offset: const Offset(0, 7),
+                                ),
+                              ],
+                            ),
+                            child: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 220),
+                              transitionBuilder: (child, anim) =>
+                                  ScaleTransition(scale: anim, child: child),
+                              child: Icon(
+                                _selectedRole == UserRole.superAdmin
+                                    ? Icons.admin_panel_settings_rounded
+                                    : Icons.lock_person_rounded,
+                                key: ValueKey(_selectedRole),
+                                size: 34,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
                     const SizedBox(height: 14),
-                    Text(
-                      strings.loginTitle,
-                      textAlign: TextAlign.center,
-                      style:
-                          Theme.of(context).textTheme.headlineSmall?.copyWith(
-                                fontWeight: FontWeight.bold,
-                              ),
+                    EntranceFadeSlide(
+                      delayMs: 70,
+                      child: Text(
+                        strings.loginTitle,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context)
+                            .textTheme
+                            .headlineSmall
+                            ?.copyWith(fontWeight: FontWeight.w800),
+                      ),
                     ),
                     const SizedBox(height: 6),
-                    Text(
-                      strings.loginSubtitle,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
+                    EntranceFadeSlide(
+                      delayMs: 120,
+                      child: Text(
+                        strings.loginSubtitle,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                      ),
                     ),
                     const SizedBox(height: 20),
-                    Card(
+                    EntranceFadeSlide(
+                      delayMs: 180,
+                      offsetY: 24,
+                      child: Card(
                       child: Padding(
                         padding: const EdgeInsets.all(18),
                         child: Column(
@@ -203,54 +220,67 @@ class _LoginScreenState extends State<LoginScreen> {
                                   _errorText = null;
                                 });
                               },
-                              child: Container(
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 220),
+                                curve: Curves.easeOutCubic,
                                 width: double.infinity,
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 16,
                                   vertical: 12,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: _selectedRole == UserRole.superAdmin
-                                      ? scheme.primaryContainer
-                                      : scheme.secondaryContainer,
-                                  borderRadius: BorderRadius.circular(24),
+                                  color: scheme.primaryContainer,
+                                  borderRadius: BorderRadius.circular(14),
                                   border: Border.all(
-                                    color: scheme.outlineVariant,
+                                    color: _selectedRole == UserRole.superAdmin
+                                        ? scheme.primary.withValues(alpha: 0.45)
+                                        : scheme.primary.withValues(alpha: 0.25),
                                   ),
                                 ),
-                                child: Row(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(
-                                      _selectedRole == UserRole.superAdmin
-                                          ? Icons.admin_panel_settings_rounded
-                                          : Icons.storefront_rounded,
-                                      size: 18,
-                                      color: _selectedRole == UserRole.superAdmin
-                                          ? scheme.onPrimaryContainer
-                                          : scheme.onSecondaryContainer,
+                                child: AnimatedSwitcher(
+                                  duration: const Duration(milliseconds: 220),
+                                  transitionBuilder: (child, anim) =>
+                                      FadeTransition(
+                                    opacity: anim,
+                                    child: ScaleTransition(
+                                      scale: Tween<double>(
+                                        begin: 0.94,
+                                        end: 1.0,
+                                      ).animate(anim),
+                                      child: child,
                                     ),
-                                    const SizedBox(width: 8),
-                                    Flexible(
-                                      child: Text(
+                                  ),
+                                  child: Row(
+                                    key: ValueKey(_selectedRole),
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
                                         _selectedRole == UserRole.superAdmin
-                                            ? strings.roleSuperAdmin
-                                            : strings.roleManager,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .labelLarge
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w600,
-                                              color: _selectedRole ==
-                                                      UserRole.superAdmin
-                                                  ? scheme.onPrimaryContainer
-                                                  : scheme.onSecondaryContainer,
-                                            ),
+                                            ? Icons.admin_panel_settings_rounded
+                                            : Icons.storefront_rounded,
+                                        size: 18,
+                                        color: scheme.onPrimaryContainer,
                                       ),
-                                    ),
-                                  ],
+                                      const SizedBox(width: 8),
+                                      Flexible(
+                                        child: Text(
+                                          _selectedRole == UserRole.superAdmin
+                                              ? strings.roleSuperAdmin
+                                              : strings.roleManager,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .labelLarge
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w700,
+                                                color:
+                                                    scheme.onPrimaryContainer,
+                                              ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -304,41 +334,50 @@ class _LoginScreenState extends State<LoginScreen> {
                                 }
                               },
                             ),
-                            if (_errorText != null) ...[
-                              const SizedBox(height: 12),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 10,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: scheme.errorContainer,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      Icons.error_outline_rounded,
-                                      size: 18,
-                                      color: scheme.onErrorContainer,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        _errorText!,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall
-                                            ?.copyWith(
+                            AnimatedSize(
+                              duration: const Duration(milliseconds: 220),
+                              curve: Curves.easeOutCubic,
+                              child: _errorText == null
+                                  ? const SizedBox.shrink()
+                                  : Padding(
+                                      padding: const EdgeInsets.only(top: 12),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 10,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: scheme.errorContainer,
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              Icons.error_outline_rounded,
+                                              size: 18,
                                               color: scheme.onErrorContainer,
-                                              fontWeight: FontWeight.w600,
                                             ),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: Text(
+                                                _errorText!,
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .bodySmall
+                                                    ?.copyWith(
+                                                      color: scheme
+                                                          .onErrorContainer,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
-                                  ],
-                                ),
-                              ),
-                            ],
+                            ),
                             const SizedBox(height: 6),
                             Align(
                               alignment: Alignment.centerRight,
@@ -357,15 +396,18 @@ class _LoginScreenState extends State<LoginScreen> {
                               ),
                             ),
                             const SizedBox(height: 8),
-                            FilledButton(
-                              onPressed: _isSubmitting ? null : _handleLogin,
-                              style: FilledButton.styleFrom(
-                                minimumSize: const Size.fromHeight(48),
-                              ),
-                              child: Text(
-                                strings.signInButton,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
+                            AnimatedPressScale(
+                              enabled: !_isSubmitting,
+                              child: FilledButton(
+                                onPressed: _isSubmitting ? null : _handleLogin,
+                                style: FilledButton.styleFrom(
+                                  minimumSize: const Size.fromHeight(48),
+                                ),
+                                child: Text(
+                                  strings.signInButton,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                  ),
                                 ),
                               ),
                             ),
@@ -373,14 +415,19 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                     ),
+                    ),
                     const SizedBox(height: 14),
-                    Text(
-                      'A TechVision Product',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                            fontWeight: FontWeight.w500,
-                          ),
+                    EntranceFadeSlide(
+                      delayMs: 260,
+                      offsetY: 10,
+                      child: Text(
+                        'A TechVision Product',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                              fontWeight: FontWeight.w500,
+                            ),
+                      ),
                     ),
                   ],
                 ),

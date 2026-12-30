@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="whatsapp_auto_send_description">Presses Send once inside WhatsApp when DairyBook explicitly opens a feed receipt or festival message, then returns back to DairyBook automatically. Does not read personal chats.</string>
+</resources>

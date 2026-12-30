@@ -29,6 +29,7 @@ class FirestoreDairyRepository implements DairyRepository {
   static const String _colFeedIssues = 'feed_issues';
   static const String _colRestockEntries = 'restock_entries';
   static const String _colPayments = 'payments';
+  static const String _colSettlementRecords = 'settlement_records';
   static const String _adminProfileTenantMarker = '__admin_profile__';
   static const String _adminProfileDocPrefix = 'admin_profile__';
 
@@ -271,6 +272,16 @@ class FirestoreDairyRepository implements DairyRepository {
         _hasMorePayments = docs.length >= _defaultPaymentPageSize;
         final merged = _mergeById(items, _pagedPayments, (p) => p.id);
         return _delegate.snapshot.copyWith(payments: merged);
+      },
+    );
+    _listenTenantCollection<MusterSettlementRecord>(
+      collectionName: _colSettlementRecords,
+      tenantId: target,
+      fromMap: (map) => MusterSettlementRecord.fromMap(map),
+      applySlice: (items, _) {
+        final sorted = List<MusterSettlementRecord>.from(items)
+          ..sort((a, b) => b.settledAt.compareTo(a.settledAt));
+        return _delegate.snapshot.copyWith(settlementRecords: sorted);
       },
     );
   }
@@ -891,6 +902,30 @@ class FirestoreDairyRepository implements DairyRepository {
   }
 
   @override
+  void updateLowStockThreshold({
+    required String tenantId,
+    required String feedItemId,
+    required double lowStockThreshold,
+  }) {
+    _delegate.updateLowStockThreshold(
+      tenantId: tenantId,
+      feedItemId: feedItemId,
+      lowStockThreshold: lowStockThreshold,
+    );
+    final updatedFeed = _delegate.snapshot.feedItems
+        .cast<FeedItem?>()
+        .firstWhere((f) => f?.id == feedItemId, orElse: () => null);
+    if (updatedFeed != null) {
+      _enqueueWrite(() async {
+        await _firestore
+            .collection(_colFeedItems)
+            .doc(updatedFeed.id)
+            .set(updatedFeed.toMap());
+      });
+    }
+  }
+
+  @override
   FeedIssueEntry issueFeed({
     required String tenantId,
     required String musterCycleId,
@@ -1059,6 +1094,42 @@ class FirestoreDairyRepository implements DairyRepository {
   }
 
   @override
+  List<PaymentRecord> recordBulkPayments({
+    required String tenantId,
+    required String musterCycleId,
+    required List<BulkPaymentItem> entries,
+    required DateTime paymentDate,
+    required PaymentMode mode,
+  }) {
+    final created = _delegate.recordBulkPayments(
+      tenantId: tenantId,
+      musterCycleId: musterCycleId,
+      entries: entries,
+      paymentDate: paymentDate,
+      mode: mode,
+    );
+    if (created.isEmpty) return created;
+
+    _enqueueWrite(() async {
+      const chunkSize = 450;
+      for (var i = 0; i < created.length; i += chunkSize) {
+        final end =
+            (i + chunkSize) < created.length ? (i + chunkSize) : created.length;
+        final batch = _firestore.batch();
+        for (var j = i; j < end; j++) {
+          final p = created[j];
+          batch.set(_firestore.collection(_colPayments).doc(p.id), p.toMap());
+        }
+        if (end == created.length) {
+          _attachTenantSummaryToBatch(batch, tenantId);
+        }
+        await batch.commit();
+      }
+    });
+    return created;
+  }
+
+  @override
   MusterCycle settleAndStartNextMusterCycle({
     required String tenantId,
     required String currentCycleId,
@@ -1085,6 +1156,74 @@ class FirestoreDairyRepository implements DairyRepository {
   }
 
   @override
+  MusterSettlementRecord recordMusterSettlement({
+    required String tenantId,
+    required String musterCycleId,
+    required String periodLabel,
+    required DateTime startDate,
+    required DateTime endDate,
+    required MusterCuttingMode cuttingMode,
+    required PaymentMode paymentMode,
+    required List<MusterSettlementMemberLine> memberLines,
+  }) {
+    final beforeIssueIds = {
+      for (final i in _delegate.snapshot.feedIssues)
+        if (i.tenantId == tenantId) i.id: i.settledQty,
+    };
+    final beforePaymentIds = {
+      for (final p in _delegate.snapshot.payments)
+        if (p.tenantId == tenantId) p.id,
+    };
+    final record = _delegate.recordMusterSettlement(
+      tenantId: tenantId,
+      musterCycleId: musterCycleId,
+      periodLabel: periodLabel,
+      startDate: startDate,
+      endDate: endDate,
+      cuttingMode: cuttingMode,
+      paymentMode: paymentMode,
+      memberLines: memberLines,
+    );
+    final updatedIssues = _delegate.snapshot.feedIssues
+        .where(
+          (i) =>
+              i.tenantId == tenantId &&
+              (beforeIssueIds[i.id] ?? -1) != i.settledQty,
+        )
+        .toList();
+    final createdPayments = _delegate.snapshot.payments
+        .where(
+          (p) => p.tenantId == tenantId && !beforePaymentIds.contains(p.id),
+        )
+        .toList();
+
+    _enqueueWrite(() async {
+      final ops = <({String col, String id, Map<String, dynamic> data})>[
+        (col: _colSettlementRecords, id: record.id, data: record.toMap()),
+        for (final i in updatedIssues)
+          (col: _colFeedIssues, id: i.id, data: i.toMap()),
+        for (final p in createdPayments)
+          (col: _colPayments, id: p.id, data: p.toMap()),
+      ];
+      const chunkSize = 450;
+      for (var i = 0; i < ops.length; i += chunkSize) {
+        final end =
+            (i + chunkSize) < ops.length ? (i + chunkSize) : ops.length;
+        final batch = _firestore.batch();
+        for (var j = i; j < end; j++) {
+          final op = ops[j];
+          batch.set(_firestore.collection(op.col).doc(op.id), op.data);
+        }
+        if (end == ops.length) {
+          _attachTenantSummaryToBatch(batch, tenantId);
+        }
+        await batch.commit();
+      }
+    });
+    return record;
+  }
+
+  @override
   void updateTenantSettings({
     required String tenantId,
     String? dairyNameEn,
@@ -1093,8 +1232,15 @@ class FirestoreDairyRepository implements DairyRepository {
     required String ownerOrManagerName,
     required String contactNo,
     required MusterFrequency musterFrequency,
+    MusterCuttingMode? cuttingMode,
     DairyPaymentCollectionMode? paymentCollectionMode,
     List<int>? musterPaymentDays,
+    WhatsAppSendMode? whatsappSendMode,
+    String? whatsappWebhookUrl,
+    String? whatsappFestivalMessage,
+    SmsSendMode? smsSendMode,
+    String? smsWebhookUrl,
+    String? smsFestivalMessage,
     String? activeManagerId,
   }) {
     _delegate.updateTenantSettings(
@@ -1105,8 +1251,15 @@ class FirestoreDairyRepository implements DairyRepository {
       ownerOrManagerName: ownerOrManagerName,
       contactNo: contactNo,
       musterFrequency: musterFrequency,
+      cuttingMode: cuttingMode,
       paymentCollectionMode: paymentCollectionMode,
       musterPaymentDays: musterPaymentDays,
+      whatsappSendMode: whatsappSendMode,
+      whatsappWebhookUrl: whatsappWebhookUrl,
+      whatsappFestivalMessage: whatsappFestivalMessage,
+      smsSendMode: smsSendMode,
+      smsWebhookUrl: smsWebhookUrl,
+      smsFestivalMessage: smsFestivalMessage,
       activeManagerId: activeManagerId,
     );
     final snap = _delegate.snapshot;
@@ -1190,6 +1343,11 @@ class FirestoreDairyRepository implements DairyRepository {
   }
 
   @override
+  Map<String, dynamic> exportFullTenantBackupData(String tenantId) {
+    return _delegate.exportFullTenantBackupData(tenantId);
+  }
+
+  @override
   bool restoreTenantBackupData({
     required String tenantId,
     required Map<String, dynamic> backupMap,
@@ -1200,44 +1358,91 @@ class FirestoreDairyRepository implements DairyRepository {
     );
     if (!ok) return false;
     final snap = _delegate.snapshot;
+    final writes = <({String col, String id, Map<String, dynamic> data})>[
+      for (final t in snap.tenants.where((t) => t.id == tenantId))
+        (col: _colTenants, id: t.id, data: t.toMap()),
+      for (final m in snap.managers.where((m) => m.tenantId == tenantId))
+        (col: _colManagers, id: m.id, data: m.toMap()),
+      for (final f in snap.farmers.where((f) => f.tenantId == tenantId))
+        (col: _colFarmers, id: f.id, data: f.toMap()),
+      for (final item in snap.feedItems.where((f) => f.tenantId == tenantId))
+        (col: _colFeedItems, id: item.id, data: item.toMap()),
+      for (final c in snap.musterCycles.where((c) => c.tenantId == tenantId))
+        (col: _colMusterCycles, id: c.id, data: c.toMap()),
+      for (final e in snap.feedIssues.where((e) => e.tenantId == tenantId))
+        (col: _colFeedIssues, id: e.id, data: e.toMap()),
+      for (final r in snap.restockEntries.where((r) => r.tenantId == tenantId))
+        (col: _colRestockEntries, id: r.id, data: r.toMap()),
+      for (final p in snap.payments.where((p) => p.tenantId == tenantId))
+        (col: _colPayments, id: p.id, data: p.toMap()),
+      for (final s
+          in snap.settlementRecords.where((s) => s.tenantId == tenantId))
+        (col: _colSettlementRecords, id: s.id, data: s.toMap()),
+    ];
     _enqueueWrite(() async {
-      final batch = _firestore.batch();
-      for (final t in snap.tenants.where((t) => t.id == tenantId)) {
-        batch.set(_firestore.collection(_colTenants).doc(t.id), t.toMap());
+      const chunkSize = 450;
+      for (var i = 0; i < writes.length; i += chunkSize) {
+        final end = (i + chunkSize) < writes.length ? (i + chunkSize) : writes.length;
+        final batch = _firestore.batch();
+        for (var j = i; j < end; j++) {
+          final w = writes[j];
+          batch.set(_firestore.collection(w.col).doc(w.id), w.data);
+        }
+        if (end == writes.length) {
+          _attachTenantSummaryToBatch(batch, tenantId);
+        }
+        await batch.commit();
       }
-      for (final m in snap.managers.where((m) => m.tenantId == tenantId)) {
-        batch.set(_firestore.collection(_colManagers).doc(m.id), m.toMap());
-      }
-      for (final f in snap.farmers.where((f) => f.tenantId == tenantId)) {
-        batch.set(_firestore.collection(_colFarmers).doc(f.id), f.toMap());
-      }
-      for (final item in snap.feedItems.where((f) => f.tenantId == tenantId)) {
-        batch.set(
-          _firestore.collection(_colFeedItems).doc(item.id),
-          item.toMap(),
-        );
-      }
-      for (final c in snap.musterCycles.where((c) => c.tenantId == tenantId)) {
-        batch.set(
-          _firestore.collection(_colMusterCycles).doc(c.id),
-          c.toMap(),
-        );
-      }
-      for (final e in snap.feedIssues.where((e) => e.tenantId == tenantId)) {
-        batch.set(_firestore.collection(_colFeedIssues).doc(e.id), e.toMap());
-      }
-      for (final r
-          in snap.restockEntries.where((r) => r.tenantId == tenantId)) {
-        batch.set(
-          _firestore.collection(_colRestockEntries).doc(r.id),
-          r.toMap(),
-        );
-      }
-      for (final p in snap.payments.where((p) => p.tenantId == tenantId)) {
-        batch.set(_firestore.collection(_colPayments).doc(p.id), p.toMap());
-      }
-      await batch.commit();
     });
     return true;
+  }
+
+  @override
+  Future<void> clearAllTenantData(String tenantId) async {
+    const collections = <String>[
+      _colFarmers,
+      _colFeedItems,
+      _colFeedIssues,
+      _colRestockEntries,
+      _colPayments,
+      _colSettlementRecords,
+      _colMusterCycles,
+    ];
+    final refsToDelete = <DocumentReference<Map<String, dynamic>>>[];
+    for (final col in collections) {
+      final qs = await _firestore
+          .collection(col)
+          .where('tenantId', isEqualTo: tenantId)
+          .get();
+      for (final doc in qs.docs) {
+        refsToDelete.add(doc.reference);
+      }
+    }
+
+    // Delete in Firestore FIRST so local state is never wiped if rules reject delete.
+    const chunkSize = 450;
+    for (var i = 0; i < refsToDelete.length; i += chunkSize) {
+      final end = (i + chunkSize) < refsToDelete.length
+          ? (i + chunkSize)
+          : refsToDelete.length;
+      final batch = _firestore.batch();
+      for (final ref in refsToDelete.sublist(i, end)) {
+        batch.delete(ref);
+      }
+      await batch.commit();
+    }
+
+    await _delegate.clearAllTenantData(tenantId);
+    final freshCycle = _delegate.snapshot.musterCycles.firstWhere(
+      (c) => c.tenantId == tenantId && c.status == MusterStatus.active,
+    );
+
+    final initBatch = _firestore.batch();
+    initBatch.set(
+      _firestore.collection(_colMusterCycles).doc(freshCycle.id),
+      freshCycle.toMap(),
+    );
+    _attachTenantSummaryToBatch(initBatch, tenantId);
+    await initBatch.commit();
   }
 }

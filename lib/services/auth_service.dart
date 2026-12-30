@@ -18,6 +18,11 @@ abstract class AuthService {
     required String newPassword,
   });
 
+  Future<AuthActionResult> verifySuperAdminPassword({
+    String? email,
+    required String password,
+  });
+
   Future<void> signOut();
 }
 
@@ -72,6 +77,25 @@ class InMemoryAuthService implements AuthService {
     }
     _adminPasswords[targetEmail] = newPassword;
     return (error: null, detail: null);
+  }
+
+  @override
+  Future<AuthActionResult> verifySuperAdminPassword({
+    String? email,
+    required String password,
+  }) async {
+    if (password.isEmpty) {
+      return (error: LoginError.emptyPassword, detail: null);
+    }
+    final targetEmail =
+        (email?.trim().toLowerCase().isNotEmpty ?? false)
+            ? email!.trim().toLowerCase()
+            : (_signedInAdminEmail ?? AppAuthCredentials.adminEmail);
+    final currentPassword = _adminPasswords[targetEmail];
+    if (currentPassword != null && password == currentPassword) {
+      return (error: null, detail: null);
+    }
+    return (error: LoginError.invalidCredentials, detail: null);
   }
 
   @override
@@ -256,6 +280,50 @@ class FirebaseAuthService implements AuthService {
       }
       if (e.code == 'requires-recent-login') {
         return (error: LoginError.requiresRecentLogin, detail: e.message);
+      }
+      return (
+        error: LoginError.networkOrServerError,
+        detail: e.message ?? e.code,
+      );
+    } catch (error) {
+      return (error: LoginError.networkOrServerError, detail: '$error');
+    }
+  }
+
+  @override
+  Future<AuthActionResult> verifySuperAdminPassword({
+    String? email,
+    required String password,
+  }) async {
+    if (password.isEmpty) {
+      return (error: LoginError.emptyPassword, detail: null);
+    }
+    try {
+      var user = _auth.currentUser;
+      final targetEmail = (email?.trim().toLowerCase().isNotEmpty ?? false)
+          ? email!.trim().toLowerCase()
+          : AppAuthCredentials.adminEmail;
+      if (user == null) {
+        await _auth.signInWithEmailAndPassword(
+          email: targetEmail,
+          password: password,
+        );
+      } else {
+        final signedEmail = user.email ?? targetEmail;
+        await user.reauthenticateWithCredential(
+          EmailAuthProvider.credential(
+            email: signedEmail,
+            password: password,
+          ),
+        );
+      }
+      return (error: null, detail: null);
+    } on FirebaseAuthException catch (e) {
+      if (_isNotConfiguredError(e)) {
+        return (error: LoginError.authNotConfigured, detail: e.message);
+      }
+      if (e.code == 'wrong-password' || e.code == 'invalid-credential') {
+        return (error: LoginError.invalidCredentials, detail: null);
       }
       return (
         error: LoginError.networkOrServerError,

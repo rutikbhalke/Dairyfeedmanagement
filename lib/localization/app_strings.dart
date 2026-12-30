@@ -129,6 +129,7 @@ class AppStrings {
     required this.entrySavedSuccess,
     required this.tenantCreatedSuccess,
     required this.cycleSettledSuccess,
+    required this.cycleSettledSuccess10Day,
     required this.loginTitle,
     required this.loginSubtitle,
     required this.selectRoleLabel,
@@ -187,6 +188,26 @@ class AppStrings {
     required this.reportTypeMuster,
     required this.reportTypeMonth,
     required this.reportTypeYear,
+    required this.reportTypeDateRange,
+    required this.customDateRangeTitle,
+    required this.selectDateRangeLabel,
+    required this.choosePeriodSubtitle,
+    required this.musterTabLabel,
+    required this.fromDateLabel,
+    required this.toDateLabel,
+    required this.applyRangeBtn,
+    required this.openCalendarBtn,
+    required this.quickPresetsLabel,
+    required this.presetToday,
+    required this.presetLast7Days,
+    required this.presetLast15Days,
+    required this.presetLast30Days,
+    required this.presetThisMonth,
+    required this.presetLastMonth,
+    required this.daysSelectedSuffix,
+    required this.singleDaySelectedLabel,
+    required this.invalidDateRangeError,
+    required this.noEntriesInRangeHint,
     required this.selectYearLabel,
     required this.selectMonthLabel,
     required this.viewPrintReportBtn,
@@ -351,6 +372,148 @@ class AppStrings {
     required this.backupSavedToast,
     required this.backupRestoredToast,
     required this.backupInvalidToast,
+    required this.whatsappReceiptSectionTitle,
+    required this.whatsappSendModeLabel,
+    required this.whatsappModeOff,
+    required this.whatsappModeManual,
+    required this.whatsappModeDirect,
+    required this.whatsappModeOffDesc,
+    required this.whatsappModeManualDesc,
+    required this.whatsappModeDirectDesc,
+    required this.whatsappAutoApiNote,
+    required this.whatsappReceiptTitle,
+    required this.sendWhatsAppBtn,
+    required this.whatsappOpenedToast,
+    required this.receiptTotalLabel,
+    required this.updatedPendingLabel,
+    required this.doneBtn,
+    required this.appearanceSectionTitle,
+    required this.themeColorTitle,
+    required this.themeColorSubtitle,
+    required this.applyThemeBtn,
+    required this.appliedBadgeLabel,
+    required this.selectedBadgeLabel,
+    required this.themeAppliedToast,
+    required this.languageLabel,
+    required this.themeSkyBlueName,
+    required this.themeEmeraldName,
+    required this.themeRoyalIndigoName,
+    required this.themeBerryRoseName,
+    required this.themeSunsetAmberName,
+    required this.themeForestGreenName,
+    required this.themeOceanTealName,
+    required this.themePurpleCyanName,
+    required this.themeMangoBerryName,
+    required this.themeMidnightGoldName,
+    required this.themeEmeraldLimeName,
+    required this.themePlumRoseName,
+    required this.themeCategoryAll,
+    required this.themeCategoryStandard,
+    required this.themeCategoryMix,
+    required this.tapToChangeThemeHint,
+    required this.payingNowLabel,
+    required this.remainingPendingLabel,
+    required this.accountSettledLabel,
+    required this.fullAmountChip,
+    required this.halfAmountChip,
+    required this.clearChip,
+    required this.paymentPartialSavedToast,
+    required this.paymentFullSavedToast,
+    required this.whatsappWebhookUrlLabel,
+    required this.whatsappWebhookHint,
+    required this.whatsappSentDirectlyToast,
+    required this.accountSectionTitle,
+    required this.backupSectionTitle,
+    required this.festivalMsgBtnLabel,
+    required this.festivalMsgDialogTitle,
+    required this.smsFestivalMsgDialogTitle,
+    required this.festivalMsgFieldLabel,
+    required this.festivalMsgHint,
+    required this.festivalPresetsLabel,
+    required this.festivalPreviewLabel,
+    required this.festivalPlaceholdersHint,
+    required this.festivalDelayLabel,
+    required this.festivalSaveTemplateBtn,
+    required this.festivalTemplateSavedToast,
+    required this.festivalSendAllBtn,
+    required this.festivalStartQueueBtn,
+    required this.festivalStopBtn,
+    required this.festivalSkipBtn,
+    required this.festivalOpenNextWhatsAppBtn,
+    required this.festivalOpenNextSmsBtn,
+    required this.festivalBanSafeBanner,
+    required this.festivalNoWebhookBanner,
+    required this.festivalSmsNoteBanner,
+    required this.festivalRecipientsSummaryLabel,
+    required this.festivalSentLabel,
+    required this.festivalFailedLabel,
+    required this.festivalSkippedLabel,
+    required this.festivalCompleteToast,
+    required this.festivalCancelledToast,
+    required this.festivalEmptyMessageError,
+    required this.festivalNoMembersError,
+    required this.festivalManualQueueInfo,
+    required this.insecureWebhookWarning,
+    required this.smsReceiptSectionTitle,
+    required this.smsModeOffDesc,
+    required this.smsModeManualDesc,
+    required this.smsModeDirectDesc,
+    required this.smsFreeAutoApiNote,
+    required this.smsWebhookUrlLabel,
+    required this.smsWebhookHint,
+    required this.sendSmsBtn,
+    required this.smsOpenedToast,
+    required this.smsUnavailableToast,
+    required this.smsSentDirectlyToast,
+    required this.bothSentDirectlyToast,
+    required this.securitySectionTitle,
+    required this.appLockTitle,
+    required this.appLockSubtitleSupported,
+    required this.appLockSubtitleUnsupported,
+    required this.appLockAuthReasonEnable,
+    required this.appLockAuthReasonDisable,
+    required this.appLockAuthReasonUnlock,
+    required this.appLockEnabledToast,
+    required this.appLockDisabledToast,
+    required this.appLockNotAvailableToast,
+    required this.appLockNotEnrolledToast,
+    required this.appLockCancelledToast,
+    required this.appLockLockedOutToast,
+    required this.appLockFailedToast,
+    required this.appLockNowBtn,
+    required this.appLockScreenTitle,
+    required this.appLockScreenSubtitle,
+    required this.appLockUnlockBtn,
+    required this.setStockAlertTitle,
+    required this.manageStockAlertsTitle,
+    required this.setAlertChipLabel,
+    required this.alertAtPrefix,
+    required this.peakStockPrefix,
+    required this.stockAlertHelpText,
+    required this.stockAlertSavedToast,
+    required this.noFeedsForAlertText,
+    required this.settleAllPaymentsBtn,
+    required this.bulkSettleTitle,
+    required this.selectAllLabel,
+    required this.clearAllLabel,
+    required this.fillFullDueLabel,
+    required this.resetZeroLabel,
+    required this.showSettledMembersLabel,
+    required this.cutAmountLabel,
+    required this.skippedCarryForwardLabel,
+    required this.fullCutSettledLabel,
+    required this.partialCutRemainingLabel,
+    required this.advanceCreditLabel,
+    required this.selectedMembersCountLabel,
+    required this.totalCutLabel,
+    required this.totalRemainingCfLabel,
+    required this.alsoCloseCycleLabel,
+    required this.settleAllConfirmTitle,
+    required this.bulkSettleSuccessToast,
+    required this.noPendingDuesToSettle,
+    required this.dueLabelShort,
+    required this.deferredShortLabel,
+    required this.bulkSettlementNote,
   });
 
   final String appTitle;
@@ -477,6 +640,7 @@ class AppStrings {
   final String entrySavedSuccess;
   final String tenantCreatedSuccess;
   final String cycleSettledSuccess;
+  final String cycleSettledSuccess10Day;
   final String loginTitle;
   final String loginSubtitle;
   final String selectRoleLabel;
@@ -535,6 +699,26 @@ class AppStrings {
   final String reportTypeMuster;
   final String reportTypeMonth;
   final String reportTypeYear;
+  final String reportTypeDateRange;
+  final String customDateRangeTitle;
+  final String selectDateRangeLabel;
+  final String choosePeriodSubtitle;
+  final String musterTabLabel;
+  final String fromDateLabel;
+  final String toDateLabel;
+  final String applyRangeBtn;
+  final String openCalendarBtn;
+  final String quickPresetsLabel;
+  final String presetToday;
+  final String presetLast7Days;
+  final String presetLast15Days;
+  final String presetLast30Days;
+  final String presetThisMonth;
+  final String presetLastMonth;
+  final String daysSelectedSuffix;
+  final String singleDaySelectedLabel;
+  final String invalidDateRangeError;
+  final String noEntriesInRangeHint;
   final String selectYearLabel;
   final String selectMonthLabel;
   final String viewPrintReportBtn;
@@ -699,6 +883,187 @@ class AppStrings {
   final String backupSavedToast;
   final String backupRestoredToast;
   final String backupInvalidToast;
+  final String whatsappReceiptSectionTitle;
+  final String whatsappSendModeLabel;
+  final String whatsappModeOff;
+  final String whatsappModeManual;
+  final String whatsappModeDirect;
+  final String whatsappModeOffDesc;
+  final String whatsappModeManualDesc;
+  final String whatsappModeDirectDesc;
+  final String whatsappAutoApiNote;
+  final String whatsappReceiptTitle;
+  final String sendWhatsAppBtn;
+  final String whatsappOpenedToast;
+  final String receiptTotalLabel;
+  final String updatedPendingLabel;
+  final String doneBtn;
+  final String appearanceSectionTitle;
+  final String themeColorTitle;
+  final String themeColorSubtitle;
+  final String applyThemeBtn;
+  final String appliedBadgeLabel;
+  final String selectedBadgeLabel;
+  final String themeAppliedToast;
+  final String languageLabel;
+  final String themeSkyBlueName;
+  final String themeEmeraldName;
+  final String themeRoyalIndigoName;
+  final String themeBerryRoseName;
+  final String themeSunsetAmberName;
+  final String themeForestGreenName;
+  final String themeOceanTealName;
+  final String themePurpleCyanName;
+  final String themeMangoBerryName;
+  final String themeMidnightGoldName;
+  final String themeEmeraldLimeName;
+  final String themePlumRoseName;
+  final String themeCategoryAll;
+  final String themeCategoryStandard;
+  final String themeCategoryMix;
+  final String tapToChangeThemeHint;
+  final String payingNowLabel;
+  final String remainingPendingLabel;
+  final String accountSettledLabel;
+  final String fullAmountChip;
+  final String halfAmountChip;
+  final String clearChip;
+  final String paymentPartialSavedToast;
+  final String paymentFullSavedToast;
+  final String whatsappWebhookUrlLabel;
+  final String whatsappWebhookHint;
+  final String whatsappSentDirectlyToast;
+  final String accountSectionTitle;
+  final String backupSectionTitle;
+  final String festivalMsgBtnLabel;
+  final String festivalMsgDialogTitle;
+  final String smsFestivalMsgDialogTitle;
+  final String festivalMsgFieldLabel;
+  final String festivalMsgHint;
+  final String festivalPresetsLabel;
+  final String festivalPreviewLabel;
+  final String festivalPlaceholdersHint;
+  final String festivalDelayLabel;
+  final String festivalSaveTemplateBtn;
+  final String festivalTemplateSavedToast;
+  final String festivalSendAllBtn;
+  final String festivalStartQueueBtn;
+  final String festivalStopBtn;
+  final String festivalSkipBtn;
+  final String festivalOpenNextWhatsAppBtn;
+  final String festivalOpenNextSmsBtn;
+  final String festivalBanSafeBanner;
+  final String festivalNoWebhookBanner;
+  final String festivalSmsNoteBanner;
+  final String festivalRecipientsSummaryLabel;
+  final String festivalSentLabel;
+  final String festivalFailedLabel;
+  final String festivalSkippedLabel;
+  final String festivalCompleteToast;
+  final String festivalCancelledToast;
+  final String festivalEmptyMessageError;
+  final String festivalNoMembersError;
+  final String festivalManualQueueInfo;
+  final String insecureWebhookWarning;
+  final String smsReceiptSectionTitle;
+  final String smsModeOffDesc;
+  final String smsModeManualDesc;
+  final String smsModeDirectDesc;
+  final String smsFreeAutoApiNote;
+  final String smsWebhookUrlLabel;
+  final String smsWebhookHint;
+  final String sendSmsBtn;
+  final String smsOpenedToast;
+  final String smsUnavailableToast;
+  final String smsSentDirectlyToast;
+  final String bothSentDirectlyToast;
+  final String securitySectionTitle;
+  final String appLockTitle;
+  final String appLockSubtitleSupported;
+  final String appLockSubtitleUnsupported;
+  final String appLockAuthReasonEnable;
+  final String appLockAuthReasonDisable;
+  final String appLockAuthReasonUnlock;
+  final String appLockEnabledToast;
+  final String appLockDisabledToast;
+  final String appLockNotAvailableToast;
+  final String appLockNotEnrolledToast;
+  final String appLockCancelledToast;
+  final String appLockLockedOutToast;
+  final String appLockFailedToast;
+  final String appLockNowBtn;
+  final String appLockScreenTitle;
+  final String appLockScreenSubtitle;
+  final String appLockUnlockBtn;
+  final String setStockAlertTitle;
+  final String manageStockAlertsTitle;
+  final String setAlertChipLabel;
+  final String alertAtPrefix;
+  final String peakStockPrefix;
+  final String stockAlertHelpText;
+  final String stockAlertSavedToast;
+  final String noFeedsForAlertText;
+  final String settleAllPaymentsBtn;
+  final String bulkSettleTitle;
+  final String selectAllLabel;
+  final String clearAllLabel;
+  final String fillFullDueLabel;
+  final String resetZeroLabel;
+  final String showSettledMembersLabel;
+  final String cutAmountLabel;
+  final String skippedCarryForwardLabel;
+  final String fullCutSettledLabel;
+  final String partialCutRemainingLabel;
+  final String advanceCreditLabel;
+  final String selectedMembersCountLabel;
+  final String totalCutLabel;
+  final String totalRemainingCfLabel;
+  final String alsoCloseCycleLabel;
+  final String settleAllConfirmTitle;
+  final String bulkSettleSuccessToast;
+  final String noPendingDuesToSettle;
+  final String dueLabelShort;
+  final String deferredShortLabel;
+  final String bulkSettlementNote;
+
+  String themePresetName(AppThemePreset preset) => switch (preset) {
+        AppThemePreset.skyBlue => themeSkyBlueName,
+        AppThemePreset.emerald => themeEmeraldName,
+        AppThemePreset.royalIndigo => themeRoyalIndigoName,
+        AppThemePreset.berryRose => themeBerryRoseName,
+        AppThemePreset.sunsetAmber => themeSunsetAmberName,
+        AppThemePreset.forestGreen => themeForestGreenName,
+        AppThemePreset.oceanTeal => themeOceanTealName,
+        AppThemePreset.purpleCyan => themePurpleCyanName,
+        AppThemePreset.mangoBerry => themeMangoBerryName,
+        AppThemePreset.midnightGold => themeMidnightGoldName,
+        AppThemePreset.emeraldLime => themeEmeraldLimeName,
+        AppThemePreset.plumRose => themePlumRoseName,
+      };
+
+  String whatsappSendModeLabelOf(WhatsAppSendMode mode) => switch (mode) {
+        WhatsAppSendMode.off => whatsappModeOff,
+        WhatsAppSendMode.manual => whatsappModeManual,
+        WhatsAppSendMode.direct => whatsappModeDirect,
+      };
+
+  String whatsappSendModeDescOf(WhatsAppSendMode mode) => switch (mode) {
+        WhatsAppSendMode.off => whatsappModeOffDesc,
+        WhatsAppSendMode.manual => whatsappModeManualDesc,
+        WhatsAppSendMode.direct => whatsappModeDirectDesc,
+      };
+
+  String smsSendModeLabelOf(SmsSendMode mode) => switch (mode) {
+        SmsSendMode.off => whatsappModeOff,
+        SmsSendMode.manual => whatsappModeManual,
+        SmsSendMode.direct => whatsappModeDirect,
+      };
+
+  String smsSendModeDescOf(SmsSendMode mode) => switch (mode) {
+        SmsSendMode.off => smsModeOffDesc,
+        SmsSendMode.manual => smsModeManualDesc,
+        SmsSendMode.direct => smsModeDirectDesc,
+      };
 
   String backupFrequencyLabelOf(BackupFrequency freq) => switch (freq) {
         BackupFrequency.musterWise => backupWeekly,
@@ -800,6 +1165,12 @@ class AppStrings {
         MusterFrequency.days10 => settle10DayConfirmMessage,
       };
 
+  String cycleSettledSuccessFor(MusterFrequency frequency) =>
+      switch (frequency) {
+        MusterFrequency.days15 => cycleSettledSuccess,
+        MusterFrequency.days10 => cycleSettledSuccess10Day,
+      };
+
   String musterFrequencyLabel(MusterFrequency frequency) => switch (frequency) {
         MusterFrequency.days15 => musterOption15Days,
         MusterFrequency.days10 => musterOption10Days,
@@ -858,7 +1229,7 @@ class StringsProvider {
     statusActive: 'Active',
     statusSettled: 'Settled',
     totalFeedIssued: 'Feed Issued',
-    paymentsReceived: 'Payments Recd',
+    paymentsReceived: 'Payments Received',
     netPendingCarryForward: 'Pending / C/F',
     openingCarryForward: 'Opening C/F',
     totalStockValue: 'Stock Value',
@@ -870,14 +1241,14 @@ class StringsProvider {
     restockAction: 'Restock',
     addFeedTypeAction: 'Add Feed',
     addFarmerAction: 'Add Farmer',
-    recentFeedLedger: 'Recent Feed Hishob',
+    recentFeedLedger: 'Recent Feed Ledger',
     feedHishobTitle: 'Feed Distribution & Stock',
     remainingStock: 'Remaining Stock',
     ratePerUnit: 'Rate',
     lowStockBadge: 'Low Stock',
     allFeedsFilter: 'All',
     feedCatalogAndStock: 'Feed Inventory',
-    issuanceHistory: 'Feed Ledger (Hishob)',
+    issuanceHistory: 'Feed Issue Ledger',
     noFeedIssuesYet: 'No feed issued in this cycle yet.',
     musterLedgerTitle: '15-Day Payment Muster',
     selectMusterCycle: 'Muster Period',
@@ -887,8 +1258,8 @@ class StringsProvider {
         'Pending balances will carry forward automatically to the next 15-day cycle.',
     feedTakenInCycle: 'Feed Taken',
     settledBadge: 'Settled',
-    viewDetailedHishob: 'View Hishob',
-    detailedHishobTitle: 'Account Muster Hishob',
+    viewDetailedHishob: 'View Statement',
+    detailedHishobTitle: 'Member Account Statement',
     paymentHistory: 'Payment History',
     noPaymentsInCycle: 'No payments recorded in this cycle.',
     selectFarmer: 'Select Farmer / Group',
@@ -950,7 +1321,7 @@ class StringsProvider {
     feedTypePellets: 'Feed Pellets',
     feedTypeMineral: 'Mineral Mix',
     feedTypeBypassFat: 'Bypass Fat',
-    feedTypeCottonseed: 'Saraki / Cake',
+    feedTypeCottonseed: 'Cottonseed Cake',
     feedTypeSilage: 'Fodder / Silage',
     unitBag50: '50kg Bag',
     unitBag25: '25kg Bag',
@@ -959,12 +1330,13 @@ class StringsProvider {
     modeCash: 'Cash',
     modeUpi: 'UPI',
     modeBank: 'Bank',
-    modeAdjustment: 'Adj.',
+    modeAdjustment: 'Adjustment',
     stockInsufficientError: 'Insufficient stock available.',
     invalidInputError: 'Please enter valid values.',
     entrySavedSuccess: 'Saved successfully.',
     tenantCreatedSuccess: 'Dairy tenant created.',
     cycleSettledSuccess: 'New 15-day muster cycle started.',
+    cycleSettledSuccess10Day: 'New 10-day muster cycle started.',
     loginTitle: 'Sign In',
     loginSubtitle: 'Sign in to your dairy management account',
     selectRoleLabel: 'Select Role',
@@ -1026,11 +1398,32 @@ class StringsProvider {
     reportTypeMuster: 'Muster',
     reportTypeMonth: 'Month',
     reportTypeYear: 'Year',
+    reportTypeDateRange: 'Dates',
+    customDateRangeTitle: 'Date to Date',
+    selectDateRangeLabel: 'Select Date to Date',
+    choosePeriodSubtitle: 'Choose a muster cycle or custom date range',
+    musterTabLabel: 'Muster Cycles',
+    fromDateLabel: 'From Date',
+    toDateLabel: 'To Date',
+    applyRangeBtn: 'Apply Range',
+    openCalendarBtn: 'Pick on Calendar',
+    quickPresetsLabel: 'Quick Select',
+    presetToday: 'Today',
+    presetLast7Days: 'Last 7 Days',
+    presetLast15Days: 'Last 15 Days',
+    presetLast30Days: 'Last 30 Days',
+    presetThisMonth: 'This Month',
+    presetLastMonth: 'Last Month',
+    daysSelectedSuffix: 'days selected',
+    singleDaySelectedLabel: '1 day selected',
+    invalidDateRangeError: 'End date must be on or after start date.',
+    noEntriesInRangeHint:
+        'Showing all members; no feed or payment entries found in this range.',
     selectYearLabel: 'Select Year',
     selectMonthLabel: 'Select Month',
     viewPrintReportBtn: 'View & Print',
     shareWhatsAppBtn: 'Share WhatsApp',
-    shareHishobWhatsAppBtn: 'Share Hishob on WhatsApp',
+    shareHishobWhatsAppBtn: 'Share Statement on WhatsApp',
     copyReportBtn: 'Copy',
     printReportBtn: 'Print',
     reportPreviewTitle: 'Printable Report',
@@ -1211,6 +1604,173 @@ class StringsProvider {
     backupSavedToast: 'Full database backup exported & saved.',
     backupRestoredToast: 'Database restored successfully from backup.',
     backupInvalidToast: 'Invalid backup file or JSON format.',
+    whatsappReceiptSectionTitle: 'WhatsApp Feed Receipt',
+    whatsappSendModeLabel: 'On Bag / Feed Sale',
+    whatsappModeOff: 'Off',
+    whatsappModeManual: 'Manual Send',
+    whatsappModeDirect: 'Direct Send',
+    whatsappModeOffDesc:
+        'Do not open WhatsApp or show a receipt prompt after saving a sale.',
+    whatsappModeManualDesc:
+        'Shows a receipt confirmation with a "Send WhatsApp" button after each sale.',
+    whatsappModeDirectDesc:
+        'Sends automatically via the free local script and keeps you inside the app. If offline, opens the pre-filled WhatsApp chat.',
+    whatsappAutoApiNote:
+        'Uses Android Accessibility auto-send to open WhatsApp, press Send, and return to DairyBook automatically.',
+    whatsappReceiptTitle: 'Feed Purchase Receipt',
+    sendWhatsAppBtn: 'Send WhatsApp',
+    whatsappOpenedToast: 'WhatsApp opened with receipt ready to send.',
+    receiptTotalLabel: 'Total Amount',
+    updatedPendingLabel: 'Updated Pending Balance',
+    doneBtn: 'Done',
+    appearanceSectionTitle: 'Appearance & Theme',
+    themeColorTitle: 'App Color Theme',
+    themeColorSubtitle: 'Tap a UI preview below, then press Apply Theme',
+    applyThemeBtn: 'Apply Theme',
+    appliedBadgeLabel: 'Active',
+    selectedBadgeLabel: 'Selected',
+    themeAppliedToast: 'App theme applied:',
+    languageLabel: 'Language',
+    themeSkyBlueName: 'Sky Blue',
+    themeEmeraldName: 'Dairy Emerald',
+    themeRoyalIndigoName: 'Royal Indigo',
+    themeBerryRoseName: 'Berry Rose',
+    themeSunsetAmberName: 'Sunset Amber',
+    themeForestGreenName: 'Forest Green',
+    themeOceanTealName: 'Ocean Teal',
+    themePurpleCyanName: 'Purple Cyan',
+    themeMangoBerryName: 'Mango Berry',
+    themeMidnightGoldName: 'Midnight Gold',
+    themeEmeraldLimeName: 'Emerald Lime',
+    themePlumRoseName: 'Plum Rose',
+    themeCategoryAll: 'All (12)',
+    themeCategoryStandard: 'Standard (6)',
+    themeCategoryMix: 'Mix Colors (6)',
+    tapToChangeThemeHint: 'Tap to view & change',
+    payingNowLabel: 'Paying Now',
+    remainingPendingLabel: 'Remaining on Account',
+    accountSettledLabel: 'Account Fully Paid',
+    fullAmountChip: 'Full',
+    halfAmountChip: 'Half',
+    clearChip: 'Clear',
+    paymentPartialSavedToast: 'Payment saved! Remaining pending:',
+    paymentFullSavedToast: 'Payment saved! Account fully settled.',
+    whatsappWebhookUrlLabel: 'Direct Send Script / Webhook URL (Optional)',
+    whatsappWebhookHint:
+        'Paste your Cloud Function / WhatsApp Business API URL to send silently & stay inside the app.',
+    whatsappSentDirectlyToast: 'WhatsApp receipt sent directly!',
+    accountSectionTitle: 'Account & Backup',
+    backupSectionTitle: 'Data Backup',
+    festivalMsgBtnLabel: 'Festival Msg',
+    festivalMsgDialogTitle: 'Festival WhatsApp Message (Marathi)',
+    smsFestivalMsgDialogTitle: 'Festival SMS Message (Marathi)',
+    festivalMsgFieldLabel: 'Marathi Festival Message',
+    festivalMsgHint:
+        'Edit once per festival. Use {name} and {dairy} to personalize every message safely.',
+    festivalPresetsLabel: 'Quick Festival Templates',
+    festivalPreviewLabel: 'Live Preview',
+    festivalPlaceholdersHint: 'Tap to insert: {name} member, {dairy} dairy',
+    festivalDelayLabel: 'Safe gap between each message',
+    festivalSaveTemplateBtn: 'Save Msg',
+    festivalTemplateSavedToast: 'Festival message saved.',
+    festivalSendAllBtn: 'Send Auto One-by-One',
+    festivalStartQueueBtn: 'Open One-by-One Queue',
+    festivalStopBtn: 'Stop',
+    festivalSkipBtn: 'Skip',
+    festivalOpenNextWhatsAppBtn: 'Open WhatsApp & Next',
+    festivalOpenNextSmsBtn: 'Open SMS & Next',
+    festivalBanSafeBanner:
+        'Ban-Safe Mode: Sends strictly one by one with safe delay + jitter, skips invalid/duplicate numbers, and personalizes {name} for every member.',
+    festivalNoWebhookBanner:
+        'Enable auto-send permission in Settings to send automatically, or use the safe one-by-one queue below.',
+    festivalSmsNoteBanner:
+        'Free background SMS via your Android SIM card (SEND_SMS permission). Note: Indian TRAI limits SIM SMS to 100/day.',
+    festivalRecipientsSummaryLabel: 'Ready',
+    festivalSentLabel: 'Sent',
+    festivalFailedLabel: 'Failed',
+    festivalSkippedLabel: 'Skipped',
+    festivalCompleteToast: 'Festival broadcast finished!',
+    festivalCancelledToast: 'Broadcast stopped.',
+    festivalEmptyMessageError: 'Please write a festival message first.',
+    festivalNoMembersError: 'No valid member phone numbers found.',
+    festivalManualQueueInfo:
+        'Tap to open each member\'s pre-filled message safely one by one, press Send in the app, then return for the next member.',
+    insecureWebhookWarning:
+        'Use an HTTPS URL (http:// is allowed only for localhost testing).',
+    smsReceiptSectionTitle: 'SMS Feed Receipt',
+    smsModeOffDesc:
+        'Do not open SMS or show an SMS option after saving a sale.',
+    smsModeManualDesc:
+        'Shows a "Send SMS" option inside the receipt confirmation after each sale.',
+    smsModeDirectDesc:
+        'Sends automatically via the free local script and keeps you inside the app. If offline, opens your SMS app pre-filled.',
+    smsFreeAutoApiNote:
+        'Uses Android SIM permission (SEND_SMS) to send free SMS silently in the background.',
+    smsWebhookUrlLabel: 'SMS Gateway / Webhook URL (Optional)',
+    smsWebhookHint:
+        'Paste your Fast2SMS / MSG91 Cloud Function URL for silent background SMS on Web & Android.',
+    sendSmsBtn: 'Send SMS',
+    smsOpenedToast: 'SMS app opened with receipt ready to send.',
+    smsUnavailableToast: 'Could not open SMS app. Receipt copied to clipboard.',
+    smsSentDirectlyToast: 'SMS receipt sent directly!',
+    bothSentDirectlyToast: 'Receipt sent via WhatsApp & SMS!',
+    securitySectionTitle: 'Security & App Lock',
+    appLockTitle: 'Device Lock (PIN / Fingerprint / Face)',
+    appLockSubtitleSupported:
+        'Unlock DairyBook using your phone password, PIN, pattern, fingerprint, or face.',
+    appLockSubtitleUnsupported:
+        'Supported on Android/iOS mobile app (not supported in web browsers).',
+    appLockAuthReasonEnable:
+        'Verify your phone password, fingerprint, or face to turn on App Lock.',
+    appLockAuthReasonDisable:
+        'Verify your phone password, fingerprint, or face to turn off App Lock.',
+    appLockAuthReasonUnlock:
+        'Unlock DairyBook with your phone password, fingerprint, or face.',
+    appLockEnabledToast: 'App Lock enabled! Use Fingerprint / Face / PIN to open.',
+    appLockDisabledToast: 'App Lock disabled.',
+    appLockNotAvailableToast:
+        'Device lock is not available here. Use the Android/iOS app with screen lock enabled.',
+    appLockNotEnrolledToast:
+        'Set up a PIN, pattern, fingerprint, or face lock in your phone Settings first.',
+    appLockCancelledToast: 'Verification cancelled.',
+    appLockLockedOutToast: 'Too many attempts. Try again in a moment.',
+    appLockFailedToast: 'Verification failed. Please try again.',
+    appLockNowBtn: 'Lock App Now',
+    appLockScreenTitle: 'DairyBook Locked',
+    appLockScreenSubtitle:
+        'Verify using your phone PIN, pattern, password, fingerprint, or face to continue.',
+    appLockUnlockBtn: 'Unlock App',
+    setStockAlertTitle: 'Set Stock Alert',
+    manageStockAlertsTitle: 'Set Stock Alerts',
+    setAlertChipLabel: 'Set Alert',
+    alertAtPrefix: 'Alert ≤',
+    peakStockPrefix: 'Peak:',
+    stockAlertHelpText:
+        'Bar uses your theme color while stock is above this level and turns red only when stock hits or drops below it. Set 0 to alert only when out of stock.',
+    stockAlertSavedToast: 'Stock alert updated!',
+    noFeedsForAlertText: 'Add a feed item first to set stock alerts.',
+    settleAllPaymentsBtn: 'Settle All Payments',
+    bulkSettleTitle: 'All-in-One Payment Settlement',
+    selectAllLabel: 'Select All',
+    clearAllLabel: 'Clear All',
+    fillFullDueLabel: 'Fill Full',
+    resetZeroLabel: 'Set 0',
+    showSettledMembersLabel: 'Show Settled',
+    cutAmountLabel: 'Cut / Pay (₹)',
+    skippedCarryForwardLabel: 'Skipped • C/F',
+    fullCutSettledLabel: 'Full Cut • Settled (₹0)',
+    partialCutRemainingLabel: 'Partial • C/F',
+    advanceCreditLabel: 'Advance Credit:',
+    selectedMembersCountLabel: 'Selected',
+    totalCutLabel: 'Total Cut',
+    totalRemainingCfLabel: 'Remaining C/F',
+    alsoCloseCycleLabel: 'Also close current muster & start next cycle',
+    settleAllConfirmTitle: 'Confirm Bulk Settlement',
+    bulkSettleSuccessToast: 'Bulk settlement completed!',
+    noPendingDuesToSettle: 'All member dues are already settled!',
+    dueLabelShort: 'Due',
+    deferredShortLabel: 'Deferred',
+    bulkSettlementNote: 'Bulk settlement',
   );
 
   static const _marathi = AppStrings(
@@ -1340,6 +1900,7 @@ class StringsProvider {
     entrySavedSuccess: 'नोंद यशस्वीरित्या जतन झाली.',
     tenantCreatedSuccess: 'नवीन डेअरी तयार झाली.',
     cycleSettledSuccess: 'नवीन १५-दिवसीय मस्टर सुरू झाले.',
+    cycleSettledSuccess10Day: 'नवीन १०-दिवसीय मस्टर सुरू झाले.',
     loginTitle: 'लॉगिन करा',
     loginSubtitle: 'तुमच्या डेअरी खात्यात लॉगिन करा',
     selectRoleLabel: 'भूमिका निवडा',
@@ -1401,6 +1962,27 @@ class StringsProvider {
     reportTypeMuster: 'मस्टर',
     reportTypeMonth: 'महिना',
     reportTypeYear: 'वर्ष',
+    reportTypeDateRange: 'तारीख',
+    customDateRangeTitle: 'तारीख ते तारीख',
+    selectDateRangeLabel: 'तारीख ते तारीख निवडा',
+    choosePeriodSubtitle: 'मस्टर कालावधी किंवा स्वतःच्या तारखा निवडा',
+    musterTabLabel: 'मस्टर यादी',
+    fromDateLabel: 'सुरुवातीची तारीख',
+    toDateLabel: 'शेवटची तारीख',
+    applyRangeBtn: 'लागू करा',
+    openCalendarBtn: 'कॅलेंडरवर निवडा',
+    quickPresetsLabel: 'त्वरित निवड',
+    presetToday: 'आज',
+    presetLast7Days: 'मागील ७ दिवस',
+    presetLast15Days: 'मागील १५ दिवस',
+    presetLast30Days: 'मागील ३० दिवस',
+    presetThisMonth: 'चालू महिना',
+    presetLastMonth: 'मागील महिना',
+    daysSelectedSuffix: 'दिवस निवडले',
+    singleDaySelectedLabel: '१ दिवस निवडला',
+    invalidDateRangeError: 'शेवटची तारीख सुरुवातीच्या तारखेपेक्षा आधी नसावी.',
+    noEntriesInRangeHint:
+        'सर्व सभासद दाखवत आहोत; या तारखांमध्ये कोणतीही खाद्य किंवा जमा नोंद नाही.',
     selectYearLabel: 'वर्ष निवडा',
     selectMonthLabel: 'महिना निवडा',
     viewPrintReportBtn: 'पहा व प्रिंट करा',
@@ -1585,5 +2167,172 @@ class StringsProvider {
     backupSavedToast: 'पूर्ण डेटाबेस बॅकअप यशस्वीरित्या तयार केला.',
     backupRestoredToast: 'बॅकअपमधून डेटाबेस यशस्वीरित्या रिस्टोर झाला.',
     backupInvalidToast: 'बॅकअप फाइल किंवा JSON चुकीचे आहे.',
+    whatsappReceiptSectionTitle: 'व्हॉट्सअ‍ॅप खाद्य पावती',
+    whatsappSendModeLabel: 'बॅग / खाद्य विक्रीवर',
+    whatsappModeOff: 'बंद',
+    whatsappModeManual: 'मॅन्युअल',
+    whatsappModeDirect: 'थेट पाठवा',
+    whatsappModeOffDesc:
+        'खाद्य विक्री जतन केल्यानंतर व्हॉट्सअ‍ॅप उघडणार नाही किंवा सूचना दिसणार नाही.',
+    whatsappModeManualDesc:
+        'प्रत्येक विक्रीनंतर पावती व "व्हॉट्सअ‍ॅप पाठवा" बटण दिसेल; गरजेनुसार पाठवा.',
+    whatsappModeDirectDesc:
+        'फ्री लोकल स्क्रिप्टमधून अ‍ॅप न सोडता थेट मॅसेज जातो. स्क्रिप्ट बंद असल्यास तयार व्हॉट्सअ‍ॅप चॅट आपोआप उघडेल.',
+    whatsappAutoApiNote:
+        'Android Accessibility परवानगीद्वारे WhatsApp उघडून मेसेज ऑटो पाठवला जातो आणि पुन्हा डेअरीबुकमध्ये परत येते.',
+    whatsappReceiptTitle: 'पशुखाद्य खरेदी पावती',
+    sendWhatsAppBtn: 'व्हॉट्सअ‍ॅप पाठवा',
+    whatsappOpenedToast: 'तयार पावतीसह व्हॉट्सअ‍ॅप उघडले.',
+    receiptTotalLabel: 'एकूण रक्कम',
+    updatedPendingLabel: 'अद्ययावत बाकी',
+    doneBtn: 'पूर्ण',
+    appearanceSectionTitle: 'दिसणे व रंग थीम',
+    themeColorTitle: 'अ‍ॅप रंग थीम',
+    themeColorSubtitle: 'खालील प्रीव्ह्यू निवडा आणि "थीम लागू करा" दाबा',
+    applyThemeBtn: 'थीम लागू करा',
+    appliedBadgeLabel: 'सक्रिय',
+    selectedBadgeLabel: 'निवडले',
+    themeAppliedToast: 'अ‍ॅप थीम लागू झाली:',
+    languageLabel: 'भाषा',
+    themeSkyBlueName: 'स्काय ब्लू',
+    themeEmeraldName: 'डेअरी एमराल्ड',
+    themeRoyalIndigoName: 'रॉयल इंडिगो',
+    themeBerryRoseName: 'बेरी रोझ',
+    themeSunsetAmberName: 'सनसेट अंबर',
+    themeForestGreenName: 'फॉरेस्ट ग्रीन',
+    themeOceanTealName: 'ओशन टील',
+    themePurpleCyanName: 'पर्पल सायन',
+    themeMangoBerryName: 'मँगो बेरी',
+    themeMidnightGoldName: 'मिडनाइट गोल्ड',
+    themeEmeraldLimeName: 'एमराल्ड लाइम',
+    themePlumRoseName: 'प्लम रोझ',
+    themeCategoryAll: 'सर्व (१२)',
+    themeCategoryStandard: 'स्टँडर्ड (६)',
+    themeCategoryMix: 'मिक्स कलर्स (६)',
+    tapToChangeThemeHint: 'पहा व बदलण्यासाठी क्लिक करा',
+    payingNowLabel: 'आता जमा रक्कम',
+    remainingPendingLabel: 'खात्यावर बाकी राहील',
+    accountSettledLabel: 'खाते पूर्ण जमा',
+    fullAmountChip: 'पूर्ण',
+    halfAmountChip: 'अर्धी',
+    clearChip: 'साफ',
+    paymentPartialSavedToast: 'जमा नोंद झाली! खात्यावर बाकी:',
+    paymentFullSavedToast: 'जमा नोंद झाली! खाते पूर्ण जमा.',
+    whatsappWebhookUrlLabel: 'डायरेक्ट सेंड स्क्रिप्ट / Webhook URL (ऐच्छिक)',
+    whatsappWebhookHint:
+        'अ‍ॅप न सोडता थेट मॅसेज जाण्यासाठी Cloud Function / WhatsApp Business API URL टाका.',
+    whatsappSentDirectlyToast: 'व्हॉट्सअ‍ॅप पावती थेट पाठवली गेली!',
+    accountSectionTitle: 'खाते व बॅकअप',
+    backupSectionTitle: 'डेटा बॅकअप',
+    festivalMsgBtnLabel: 'सण मॅसेज',
+    festivalMsgDialogTitle: 'सण व्हॉट्सअ‍ॅप शुभेच्छा मॅसेज (मराठी)',
+    smsFestivalMsgDialogTitle: 'सण SMS शुभेच्छा मॅसेज (मराठी)',
+    festivalMsgFieldLabel: 'मराठी सण शुभेच्छा मॅसेज',
+    festivalMsgHint:
+        'फक्त सणानुसार हा मॅसेज बदला. प्रत्येक सभासदासाठी {name} व {dairy} वापरा.',
+    festivalPresetsLabel: 'तयार सण मॅसेज',
+    festivalPreviewLabel: 'प्रीव्ह्यू',
+    festivalPlaceholdersHint: 'जोडण्यासाठी क्लिक करा: {name} नाव, {dairy} डेअरी',
+    festivalDelayLabel: 'दोन मॅसेजमधील सुरक्षित अंतर',
+    festivalSaveTemplateBtn: 'मॅसेज जतन करा',
+    festivalTemplateSavedToast: 'सण मॅसेज जतन झाला.',
+    festivalSendAllBtn: 'सर्वांना एक-एक ऑटो पाठवा',
+    festivalStartQueueBtn: 'एक-एक यादी उघडा',
+    festivalStopBtn: 'थांबवा',
+    festivalSkipBtn: 'वगळा',
+    festivalOpenNextWhatsAppBtn: 'व्हॉट्सअ‍ॅप उघडा व पुढील',
+    festivalOpenNextSmsBtn: 'SMS उघडा व पुढील',
+    festivalBanSafeBanner:
+        'बॅन-सुरक्षित मोड: सुरक्षित अंतराने एक-एक मॅसेज जातो, चुकीचे/डुप्लिकेट नंबर वगळले जातात आणि {name} मुळे प्रत्येक मॅसेज वेगळा राहतो.',
+    festivalNoWebhookBanner:
+        'ऑटो-सेंडसाठी सेटिंग्जमध्ये परवानगी द्या, किंवा खालील सुरक्षित एक-एक रांग वापरा.',
+    festivalSmsNoteBanner:
+        'Android SIM कार्डद्वारे (SEND_SMS परवानगी) बॅकग्राउंडमध्ये फ्री SMS पाठवला जातो (भारतात सिम SMS ची मर्यादा १००/दिवस असते).',
+    festivalRecipientsSummaryLabel: 'तयार',
+    festivalSentLabel: 'पाठवले',
+    festivalFailedLabel: 'अयशस्वी',
+    festivalSkippedLabel: 'वगळले',
+    festivalCompleteToast: 'सर्व सण मॅसेज पाठवून पूर्ण!',
+    festivalCancelledToast: 'पाठवणे थांबवले.',
+    festivalEmptyMessageError: 'कृपया आधी सणाचा मॅसेज लिहा.',
+    festivalNoMembersError: 'कोणतेही वैध मोबाईल नंबर आढळले नाहीत.',
+    festivalManualQueueInfo:
+        'प्रत्येक सभासदाचा तयार मॅसेज सुरक्षितपणे एक-एक उघडून Send दाबा व पुढील सभासदासाठी परत या.',
+    insecureWebhookWarning:
+        'सुरक्षिततेसाठी HTTPS URL वापरा (फक्त localhost टेस्टसाठी http चालेल).',
+    smsReceiptSectionTitle: 'SMS खाद्य पावती',
+    smsModeOffDesc:
+        'खाद्य विक्री जतन केल्यानंतर SMS उघडणार नाही किंवा पर्याय दिसणार नाही.',
+    smsModeManualDesc:
+        'प्रत्येक विक्रीनंतर पावतीमध्ये "SMS पाठवा" बटण दिसेल.',
+    smsModeDirectDesc:
+        'फ्री लोकल स्क्रिप्टमधून अ‍ॅप न सोडता थेट SMS जातो. स्क्रिप्ट बंद असल्यास तयार मॅसेजसह SMS अ‍ॅप उघडेल.',
+    smsFreeAutoApiNote:
+        'Android SIM परवानगीद्वारे (SEND_SMS) बॅकग्राउंडमध्ये फ्री SMS आपोआप पाठवला जातो.',
+    smsWebhookUrlLabel: 'SMS गेटवे / Webhook URL (ऐच्छिक)',
+    smsWebhookHint:
+        'वेब व Android वर अ‍ॅप न सोडता SMS जाण्यासाठी Fast2SMS / MSG91 Cloud Function URL टाका.',
+    sendSmsBtn: 'SMS पाठवा',
+    smsOpenedToast: 'तयार पावतीसह SMS अ‍ॅप उघडले.',
+    smsUnavailableToast: 'SMS अ‍ॅप उघडता आले नाही. पावती कॉपी केली.',
+    smsSentDirectlyToast: 'SMS पावती थेट पाठवली गेली!',
+    bothSentDirectlyToast: 'पावती व्हॉट्सअ‍ॅप व SMS वर थेट पाठवली!',
+    securitySectionTitle: 'सुरक्षा व अ‍ॅप लॉक',
+    appLockTitle: 'मोबाईल लॉक (पासवर्ड / फिंगरप्रिंट / फेस)',
+    appLockSubtitleSupported:
+        'मोबाईल पासवर्ड, पिन, पॅटर्न, फिंगरप्रिंट किंवा फेसने अ‍ॅप उघडा.',
+    appLockSubtitleUnsupported:
+        'हा पर्याय Android/iOS मोबाईल अ‍ॅपवर चालतो (वेब ब्राउझरमध्ये उपलब्ध नाही).',
+    appLockAuthReasonEnable:
+        'अ‍ॅप लॉक सुरू करण्यासाठी मोबाईल पासवर्ड, फिंगरप्रिंट किंवा फेस तपासा.',
+    appLockAuthReasonDisable:
+        'अ‍ॅप लॉक बंद करण्यासाठी मोबाईल पासवर्ड, फिंगरप्रिंट किंवा फेस तपासा.',
+    appLockAuthReasonUnlock:
+        'डेअरीबुक उघडण्यासाठी मोबाईल पासवर्ड, फिंगरप्रिंट किंवा फेस वापरा.',
+    appLockEnabledToast: 'अ‍ॅप लॉक सुरू झाले! आता फिंगरप्रिंट / फेस / पिनने अ‍ॅप उघडेल.',
+    appLockDisabledToast: 'अ‍ॅप लॉक बंद केले.',
+    appLockNotAvailableToast:
+        'या डिव्हाइसवर लॉक उपलब्ध नाही. Android/iOS अ‍ॅपवर स्क्रीन लॉक सुरू करा.',
+    appLockNotEnrolledToast:
+        'कृपया आधी मोबाईल सेटिंग्जमध्ये पिन, पॅटर्न, फिंगरप्रिंट किंवा फेस लॉक सेट करा.',
+    appLockCancelledToast: 'पडताळणी रद्द केली.',
+    appLockLockedOutToast: 'जास्त प्रयत्न झाले. थोड्या वेळाने पुन्हा प्रयत्न करा.',
+    appLockFailedToast: 'पडताळणी अयशस्वी. कृपया पुन्हा प्रयत्न करा.',
+    appLockNowBtn: 'आत्ता अ‍ॅप लॉक करा',
+    appLockScreenTitle: 'डेअरीबुक लॉक आहे',
+    appLockScreenSubtitle:
+        'पुढे जाण्यासाठी मोबाईल पिन, पॅटर्न, पासवर्ड, फिंगरप्रिंट किंवा फेसने अनलॉक करा.',
+    appLockUnlockBtn: 'अ‍ॅप अनलॉक करा',
+    setStockAlertTitle: 'साठा सूचना सेट करा',
+    manageStockAlertsTitle: 'साठा सूचना मर्यादा सेट करा',
+    setAlertChipLabel: 'सूचना सेट करा',
+    alertAtPrefix: 'सूचना ≤',
+    peakStockPrefix: 'कमाल:',
+    stockAlertHelpText:
+        'साठा या मर्यादेपेक्षा जास्त असेपर्यंत बार थीम रंगाचा राहील आणि मर्यादेवर किंवा खाली आल्यावरच लाल होईल. फक्त साठा संपल्यावर लाल करण्यासाठी 0 ठेवा.',
+    stockAlertSavedToast: 'साठा सूचना जतन केली!',
+    noFeedsForAlertText: 'साठा सूचना सेट करण्यासाठी आधी खाद्य प्रकार जोडा.',
+    settleAllPaymentsBtn: 'सर्व पेमेंट एकत्र सेटल करा',
+    bulkSettleTitle: 'एकत्रित पेमेंट सेटलमेंट',
+    selectAllLabel: 'सर्व निवडा',
+    clearAllLabel: 'निवड काढा',
+    fillFullDueLabel: 'पूर्ण भरा',
+    resetZeroLabel: '0 करा',
+    showSettledMembersLabel: 'सेटल दाखवा',
+    cutAmountLabel: 'कट / जमा (₹)',
+    skippedCarryForwardLabel: 'वगळले • पुढे नेलेले',
+    fullCutSettledLabel: 'पूर्ण कट • निरंक (₹0)',
+    partialCutRemainingLabel: 'अंशतः • बाकी',
+    advanceCreditLabel: 'अ‍ॅडव्हान्स जमा:',
+    selectedMembersCountLabel: 'निवडलेले',
+    totalCutLabel: 'एकूण कट',
+    totalRemainingCfLabel: 'एकूण बाकी (पुढे)',
+    alsoCloseCycleLabel: 'मस्टर बंद करून पुढील मस्टरही सुरू करा',
+    settleAllConfirmTitle: 'एकत्रित सेटलमेंट निश्चित करा',
+    bulkSettleSuccessToast: 'सर्व निवडलेले पेमेंट एकत्र सेटल झाले!',
+    noPendingDuesToSettle: 'सर्व सभासदांचे पेमेंट आधीच निरंक आहेत!',
+    dueLabelShort: 'बाकी',
+    deferredShortLabel: 'पुढच्या मस्टरला',
+    bulkSettlementNote: 'एकत्रित सेटलमेंट',
   );
 }

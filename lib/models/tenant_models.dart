@@ -137,6 +137,7 @@ class ManagerProfile {
     required this.phone,
     this.email = '',
     this.password = '',
+    this.passwordVersion = 1,
     this.isActive = true,
     this.isDeleted = false,
     this.deletedAt,
@@ -148,6 +149,7 @@ class ManagerProfile {
   final String phone;
   final String email;
   final String password;
+  final int passwordVersion;
   final bool isActive;
   final bool isDeleted;
   final DateTime? deletedAt;
@@ -159,6 +161,7 @@ class ManagerProfile {
     String? phone,
     String? email,
     String? password,
+    int? passwordVersion,
     bool? isActive,
     bool? isDeleted,
     DateTime? deletedAt,
@@ -170,6 +173,7 @@ class ManagerProfile {
       phone: phone ?? this.phone,
       email: email ?? this.email,
       password: password ?? this.password,
+      passwordVersion: passwordVersion ?? this.passwordVersion,
       isActive: isActive ?? this.isActive,
       isDeleted: isDeleted ?? this.isDeleted,
       deletedAt: deletedAt ?? this.deletedAt,
@@ -184,6 +188,7 @@ class ManagerProfile {
       'phone': phone,
       'email': email,
       'password': password,
+      if (passwordVersion > 1) 'passwordVersion': passwordVersion,
       'isActive': isActive,
       if (isDeleted) 'isDeleted': true,
       if (deletedAt != null) 'deletedAt': deletedAt!.toIso8601String(),
@@ -198,6 +203,7 @@ class ManagerProfile {
       phone: (map['phone'] ?? '') as String,
       email: ((map['email'] ?? '') as String).trim().toLowerCase(),
       password: (map['password'] ?? '') as String,
+      passwordVersion: (map['passwordVersion'] as num?)?.toInt() ?? 1,
       isActive: (map['isActive'] as bool?) ?? true,
       isDeleted: map['isDeleted'] == true,
       deletedAt: map['deletedAt'] != null
@@ -218,6 +224,18 @@ enum BackupFrequency {
   monthly,
 }
 
+enum WhatsAppSendMode {
+  off,
+  manual,
+  direct,
+}
+
+enum SmsSendMode {
+  off,
+  manual,
+  direct,
+}
+
 class DairyTenant {
   const DairyTenant({
     required this.id,
@@ -227,8 +245,15 @@ class DairyTenant {
     required this.phone,
     this.ownerName = '',
     this.musterFrequency = MusterFrequency.days15,
+    this.cuttingMode = MusterCuttingMode.bagWise,
     this.paymentCollectionMode = DairyPaymentCollectionMode.both,
     this.musterPaymentDays = const [],
+    this.whatsappSendMode = WhatsAppSendMode.off,
+    this.whatsappWebhookUrl = '',
+    this.whatsappFestivalMessage = '',
+    this.smsSendMode = SmsSendMode.off,
+    this.smsWebhookUrl = '',
+    this.smsFestivalMessage = '',
     this.backupFrequency = BackupFrequency.musterWise,
     this.backupEmail = '',
     this.lastBackupAt,
@@ -249,8 +274,15 @@ class DairyTenant {
   final String phone;
   final String ownerName;
   final MusterFrequency musterFrequency;
+  final MusterCuttingMode cuttingMode;
   final DairyPaymentCollectionMode paymentCollectionMode;
   final List<int> musterPaymentDays;
+  final WhatsAppSendMode whatsappSendMode;
+  final String whatsappWebhookUrl;
+  final String whatsappFestivalMessage;
+  final SmsSendMode smsSendMode;
+  final String smsWebhookUrl;
+  final String smsFestivalMessage;
   final BackupFrequency backupFrequency;
   final String backupEmail;
   final DateTime? lastBackupAt;
@@ -284,8 +316,15 @@ class DairyTenant {
     String? phone,
     String? ownerName,
     MusterFrequency? musterFrequency,
+    MusterCuttingMode? cuttingMode,
     DairyPaymentCollectionMode? paymentCollectionMode,
     List<int>? musterPaymentDays,
+    WhatsAppSendMode? whatsappSendMode,
+    String? whatsappWebhookUrl,
+    String? whatsappFestivalMessage,
+    SmsSendMode? smsSendMode,
+    String? smsWebhookUrl,
+    String? smsFestivalMessage,
     BackupFrequency? backupFrequency,
     String? backupEmail,
     DateTime? lastBackupAt,
@@ -306,9 +345,17 @@ class DairyTenant {
       phone: phone ?? this.phone,
       ownerName: ownerName ?? this.ownerName,
       musterFrequency: musterFrequency ?? this.musterFrequency,
+      cuttingMode: cuttingMode ?? this.cuttingMode,
       paymentCollectionMode:
           paymentCollectionMode ?? this.paymentCollectionMode,
       musterPaymentDays: musterPaymentDays ?? this.musterPaymentDays,
+      whatsappSendMode: whatsappSendMode ?? this.whatsappSendMode,
+      whatsappWebhookUrl: whatsappWebhookUrl ?? this.whatsappWebhookUrl,
+      whatsappFestivalMessage:
+          whatsappFestivalMessage ?? this.whatsappFestivalMessage,
+      smsSendMode: smsSendMode ?? this.smsSendMode,
+      smsWebhookUrl: smsWebhookUrl ?? this.smsWebhookUrl,
+      smsFestivalMessage: smsFestivalMessage ?? this.smsFestivalMessage,
       backupFrequency: backupFrequency ?? this.backupFrequency,
       backupEmail: backupEmail ?? this.backupEmail,
       lastBackupAt: lastBackupAt ?? this.lastBackupAt,
@@ -332,8 +379,18 @@ class DairyTenant {
       'phone': phone,
       'ownerName': ownerName,
       'musterFrequency': musterFrequency.name,
+      'cuttingMode': cuttingMode.name,
       'paymentCollectionMode': paymentCollectionMode.name,
       if (musterPaymentDays.isNotEmpty) 'musterPaymentDays': musterPaymentDays,
+      'whatsappSendMode': whatsappSendMode.name,
+      if (whatsappWebhookUrl.isNotEmpty)
+        'whatsappWebhookUrl': whatsappWebhookUrl,
+      if (whatsappFestivalMessage.isNotEmpty)
+        'whatsappFestivalMessage': whatsappFestivalMessage,
+      'smsSendMode': smsSendMode.name,
+      if (smsWebhookUrl.isNotEmpty) 'smsWebhookUrl': smsWebhookUrl,
+      if (smsFestivalMessage.isNotEmpty)
+        'smsFestivalMessage': smsFestivalMessage,
       'backupFrequency': backupFrequency.name,
       if (backupEmail.isNotEmpty) 'backupEmail': backupEmail,
       if (lastBackupAt != null)
@@ -384,12 +441,33 @@ class DairyTenant {
         map['musterFrequency'],
         MusterFrequency.days15,
       ),
+      cuttingMode: parseModelEnum(
+        MusterCuttingMode.values,
+        map['cuttingMode'],
+        MusterCuttingMode.bagWise,
+      ),
       paymentCollectionMode: parseModelEnum(
         DairyPaymentCollectionMode.values,
         map['paymentCollectionMode'],
         DairyPaymentCollectionMode.both,
       ),
       musterPaymentDays: parsedPaymentDays,
+      whatsappSendMode: parseModelEnum(
+        WhatsAppSendMode.values,
+        map['whatsappSendMode'],
+        WhatsAppSendMode.off,
+      ),
+      whatsappWebhookUrl: ((map['whatsappWebhookUrl'] ?? '') as String).trim(),
+      whatsappFestivalMessage:
+          ((map['whatsappFestivalMessage'] ?? '') as String).trim(),
+      smsSendMode: parseModelEnum(
+        SmsSendMode.values,
+        map['smsSendMode'],
+        SmsSendMode.off,
+      ),
+      smsWebhookUrl: ((map['smsWebhookUrl'] ?? '') as String).trim(),
+      smsFestivalMessage:
+          ((map['smsFestivalMessage'] ?? '') as String).trim(),
       backupFrequency: parseModelEnum(
         BackupFrequency.values,
         map['backupFrequency'],

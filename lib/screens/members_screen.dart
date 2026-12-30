@@ -11,7 +11,9 @@ import '../models/report_models.dart';
 import '../services/share_service.dart';
 import '../state/app_state.dart';
 import '../widgets/action_dialogs.dart';
+import '../widgets/animated_ui.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/period_picker_dialog.dart';
 
 class MembersScreen extends StatefulWidget {
   const MembersScreen({super.key});
@@ -68,10 +70,25 @@ class _MembersScreenState extends State<MembersScreen> {
                 SectionHeader(
                   title:
                       '${strings.membersTitle} (${appState.tenantFarmers.length})',
-                  trailing: FilledButton.icon(
-                    onPressed: () => showAddFarmerDialog(context),
-                    icon: const Icon(Icons.person_add_rounded, size: 18),
-                    label: Text(strings.addMemberAction),
+                  trailing: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 165),
+                    child: AnimatedPressScale(
+                      child: FilledButton.icon(
+                        onPressed: () => showAddFarmerDialog(context),
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                        ),
+                        icon: const Icon(Icons.person_add_rounded, size: 17),
+                        label: Text(
+                          strings.addMemberAction,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -134,154 +151,178 @@ class _MembersScreenState extends State<MembersScreen> {
                 final feedInCycle = summary?.feedTakenAmount ?? 0.0;
                 final isCleared = pending <= 0;
 
-                return Padding(
+                final card = Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: Card(
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: () => _openMemberProfile(context, member.id),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                CircleAvatar(
-                                  radius: 16,
-                                  backgroundColor: scheme.primaryContainer,
-                                  foregroundColor: scheme.primary,
-                                  child: Text(
-                                    displayName.isNotEmpty
-                                        ? displayName[0].toUpperCase()
-                                        : 'M',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 13,
+                  child: AnimatedPressScale(
+                    child: Card(
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => _openMemberProfile(context, member.id),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  CircleAvatar(
+                                    radius: 17,
+                                    backgroundColor: scheme.primaryContainer,
+                                    foregroundColor: scheme.primary,
+                                    child: Text(
+                                      displayName.isNotEmpty
+                                          ? displayName[0].toUpperCase()
+                                          : 'M',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 13,
+                                      ),
                                     ),
                                   ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        displayName,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: Theme.of(context)
-                                        .textTheme
-                                        .titleSmall
-                                        ?.copyWith(fontWeight: FontWeight.bold),
-                                  ),
-                                  Text(
-                                    '${member.cattleGroupCode} • ${member.phone}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .labelSmall
-                                        ?.copyWith(
-                                          color: scheme.onSurfaceVariant,
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          displayName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .titleSmall
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.bold,
+                                              ),
                                         ),
+                                        Text(
+                                          '${member.cattleGroupCode} • ${member.phone}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .labelSmall
+                                              ?.copyWith(
+                                                color: scheme.onSurfaceVariant,
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  StatusPill(
+                                    text: isCleared
+                                        ? strings.settledBadge
+                                        : AppFormatters.formatInr(pending),
+                                    backgroundColor: isCleared
+                                        ? scheme.secondaryContainer
+                                        : scheme.tertiaryContainer,
+                                    foregroundColor: isCleared
+                                        ? scheme.onSecondaryContainer
+                                        : scheme.onTertiaryContainer,
+                                  ),
+                                  IconButton(
+                                    key: Key('edit_member_${member.id}'),
+                                    onPressed: () =>
+                                        showEditFarmerDialog(context, member),
+                                    tooltip: strings.editMemberAction,
+                                    icon: const Icon(
+                                      Icons.edit_outlined,
+                                      size: 17,
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(
+                                      minWidth: 30,
+                                      minHeight: 30,
+                                    ),
+                                  ),
+                                  IconButton(
+                                    key: Key('delete_member_${member.id}'),
+                                    onPressed: () => _confirmAndDeleteMember(
+                                      context,
+                                      appState: appState,
+                                      member: member,
+                                    ),
+                                    tooltip: strings.deleteMemberAction,
+                                    icon: Icon(
+                                      Icons.delete_outline_rounded,
+                                      size: 17,
+                                      color: scheme.error,
+                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(
+                                      minWidth: 30,
+                                      minHeight: 30,
+                                    ),
                                   ),
                                 ],
                               ),
-                            ),
-                            StatusPill(
-                              text: isCleared
-                                  ? strings.settledBadge
-                                  : AppFormatters.formatInr(pending),
-                              backgroundColor: isCleared
-                                  ? scheme.primaryContainer
-                                  : scheme.secondaryContainer,
-                              foregroundColor: isCleared
-                                  ? scheme.onPrimaryContainer
-                                  : scheme.onSecondaryContainer,
-                            ),
-                            IconButton(
-                              key: Key('edit_member_${member.id}'),
-                              onPressed: () =>
-                                  showEditFarmerDialog(context, member),
-                              tooltip: strings.editMemberAction,
-                              icon: const Icon(Icons.edit_outlined, size: 17),
-                              visualDensity: VisualDensity.compact,
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(
-                                minWidth: 32,
-                                minHeight: 32,
+                              const SizedBox(height: 8),
+                              Divider(
+                                height: 1,
+                                color: scheme.outlineVariant
+                                    .withValues(alpha: 0.7),
                               ),
-                            ),
-                            IconButton(
-                              key: Key('delete_member_${member.id}'),
-                              onPressed: () => _confirmAndDeleteMember(
-                                context,
-                                appState: appState,
-                                member: member,
-                              ),
-                              tooltip: strings.deleteMemberAction,
-                              icon: Icon(
-                                Icons.delete_outline_rounded,
-                                size: 17,
-                                color: scheme.error,
-                              ),
-                              visualDensity: VisualDensity.compact,
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(
-                                minWidth: 32,
-                                minHeight: 32,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '${strings.feedTakenInCycle}: ${AppFormatters.formatInr(feedInCycle)}',
-                                style: Theme.of(context).textTheme.labelSmall,
-                              ),
-                            ),
-                            Expanded(
-                              child: Text(
-                                '${strings.netPendingCarryForward}: ${AppFormatters.formatInr(pending)}',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .labelSmall
-                                    ?.copyWith(
-                                      fontWeight: FontWeight.bold,
-                                      color: isCleared
-                                          ? scheme.primary
-                                          : scheme.secondary,
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: SummaryStatItem(
+                                      label: strings.feedTakenInCycle,
+                                      value:
+                                          AppFormatters.formatInr(feedInCycle),
                                     ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: SummaryStatItem(
+                                      label: strings.netPendingCarryForward,
+                                      value: AppFormatters.formatInr(pending),
+                                      valueColor: isCleared
+                                          ? scheme.secondary
+                                          : scheme.tertiary,
+                                    ),
+                                  ),
+                                  TextButton(
+                                    onPressed: () =>
+                                        _openMemberProfile(context, member.id),
+                                    style: TextButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 4,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      strings.viewProfileBtn,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ),
-                            TextButton(
-                              onPressed: () =>
-                                  _openMemberProfile(context, member.id),
-                              style: TextButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 2,
-                                ),
-                              ),
-                              child: Text(strings.viewProfileBtn),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ],
+                      ),
                     ),
                   ),
-                ),
-              ),
-            );
+                );
+                if (index < 8) {
+                  return EntranceFadeSlide(
+                    delayMs: index * 35,
+                    durationMs: 320,
+                    offsetY: 14,
+                    child: card,
+                  );
+                }
+                return card;
               },
             ),
           ),
@@ -311,6 +352,8 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
   ReportPeriodType _periodType = ReportPeriodType.muster;
   String? _selectedCycleId;
   DateTime? _selectedMonth;
+  DateTime? _customStartDate;
+  DateTime? _customEndDate;
 
   @override
   void initState() {
@@ -357,10 +400,27 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
             : null) ??
         months.firstOrNull;
 
+    final effectiveStart = _customStartDate ??
+        (appState.selectedCycle != null
+            ? DateTime(
+                appState.selectedCycle!.startDate.year,
+                appState.selectedCycle!.startDate.month,
+                appState.selectedCycle!.startDate.day,
+              )
+            : DateTime(appState.currentDate.year, appState.currentDate.month, 1));
+    final effectiveEnd = _customEndDate ??
+        DateTime(
+          appState.currentDate.year,
+          appState.currentDate.month,
+          appState.currentDate.day,
+        );
+
     final periodReport = appState.buildPeriodReport(
       periodType: _periodType,
       cycleId: effectiveCycleId,
       month: effectiveMonth,
+      startDate: effectiveStart,
+      endDate: effectiveEnd,
     );
     final memberPeriodRow = periodReport.memberRows
         .where((r) => r.farmer.id == member.id)
@@ -542,7 +602,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
           ),
           const SizedBox(height: 12),
 
-          // Period selector (Muster / Month) for Member Hishob & Text Share
+          // Period selector (Muster / Month / Date to Date) for Member Hishob & Text Share
           SegmentedButton<ReportPeriodType>(
             key: const Key('member_period_type_toggle'),
             showSelectedIcon: false,
@@ -555,29 +615,78 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                 value: ReportPeriodType.month,
                 label: Text(strings.memberPeriodMonth),
               ),
+              ButtonSegment<ReportPeriodType>(
+                value: ReportPeriodType.customRange,
+                label: Text(strings.reportTypeDateRange),
+              ),
             ],
             selected: {_periodType},
-            onSelectionChanged: (sel) =>
-                setState(() => _periodType = sel.first),
+            onSelectionChanged: (sel) {
+              final next = sel.first;
+              setState(() {
+                _periodType = next;
+                if (next == ReportPeriodType.customRange) {
+                  _customStartDate ??= effectiveStart;
+                  _customEndDate ??= effectiveEnd;
+                }
+              });
+            },
           ),
           const SizedBox(height: 10),
           if (_periodType == ReportPeriodType.muster && cycles.isNotEmpty)
-            SearchableDropdownField<String>(
-              value: effectiveCycleId,
-              labelText: strings.selectMusterCycle,
-              prefixIcon: const Icon(Icons.calendar_month_outlined),
-              searchHintText: strings.searchDropdownHint,
-              noResultsText: strings.noSearchResultsText,
-              items: cycles.map((c) {
-                final label =
-                    AppFormatters.formatMusterRange(c, appState.language);
-                final status = strings.musterStatusLabel(c.status);
-                return SearchableDropdownItem(
-                  value: c.id,
-                  label: '$label ($status)',
+            InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () async {
+                final selection = await showReportPeriodPicker(
+                  context: context,
+                  cycles: cycles,
+                  selectedCycleId: effectiveCycleId,
+                  initialStartDate: effectiveStart,
+                  initialEndDate: effectiveEnd,
+                  today: appState.currentDate,
+                  language: appState.language,
+                  strings: strings,
                 );
-              }).toList(),
-              onChanged: (val) => setState(() => _selectedCycleId = val),
+                if (selection == null || !mounted) return;
+                setState(() {
+                  switch (selection) {
+                    case MusterCycleSelection(:final cycleId):
+                      _periodType = ReportPeriodType.muster;
+                      _selectedCycleId = cycleId;
+                    case CustomDateRangeSelection(
+                        :final startDate,
+                        :final endDate
+                      ):
+                      _periodType = ReportPeriodType.customRange;
+                      _customStartDate = startDate;
+                      _customEndDate = endDate;
+                  }
+                });
+              },
+              child: InputDecorator(
+                decoration: InputDecoration(
+                  labelText: strings.selectMusterCycle,
+                  prefixIcon: const Icon(Icons.calendar_month_outlined),
+                  suffixIcon: Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                child: Text(
+                  () {
+                    final cycle = cycles
+                        .where((c) => c.id == effectiveCycleId)
+                        .firstOrNull;
+                    if (cycle == null) return '-';
+                    return '${AppFormatters.formatMusterRange(cycle, appState.language)} (${strings.musterStatusLabel(cycle.status)})';
+                  }(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
             )
           else if (_periodType == ReportPeriodType.month && months.isNotEmpty)
             SearchableDropdownField<DateTime>(
@@ -593,6 +702,60 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
                 );
               }).toList(),
               onChanged: (val) => setState(() => _selectedMonth = val),
+            )
+          else if (_periodType == ReportPeriodType.customRange)
+            InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () async {
+                final selection = await showReportPeriodPicker(
+                  context: context,
+                  cycles: cycles,
+                  selectedCycleId: effectiveCycleId,
+                  initialStartDate: effectiveStart,
+                  initialEndDate: effectiveEnd,
+                  today: appState.currentDate,
+                  language: appState.language,
+                  strings: strings,
+                  startOnDateRange: true,
+                );
+                if (selection == null || !mounted) return;
+                setState(() {
+                  switch (selection) {
+                    case MusterCycleSelection(:final cycleId):
+                      _periodType = ReportPeriodType.muster;
+                      _selectedCycleId = cycleId;
+                    case CustomDateRangeSelection(
+                        :final startDate,
+                        :final endDate
+                      ):
+                      _periodType = ReportPeriodType.customRange;
+                      _customStartDate = startDate;
+                      _customEndDate = endDate;
+                  }
+                });
+              },
+              child: InputDecorator(
+                decoration: InputDecoration(
+                  labelText: strings.customDateRangeTitle,
+                  prefixIcon: const Icon(Icons.date_range_rounded),
+                  suffixIcon: Icon(
+                    Icons.edit_calendar_rounded,
+                    color: scheme.primary,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                child: Text(
+                  AppFormatters.formatDateRange(
+                    effectiveStart,
+                    effectiveEnd,
+                    appState.language,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
             ),
           const SizedBox(height: 12),
 

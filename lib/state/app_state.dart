@@ -1,17 +1,23 @@
 import 'dart:convert';
-import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../localization/app_strings.dart';
 import '../localization/formatters.dart';
+import '../models/app_notification.dart';
 import '../models/app_preferences.dart';
+import '../models/backup_models.dart';
 import '../models/feed_models.dart';
 import '../models/muster_models.dart';
 import '../models/report_models.dart';
 import '../models/tenant_models.dart';
 import '../repositories/dairy_repository.dart';
+import '../services/app_lock_service.dart';
 import '../services/auth_service.dart';
+import '../services/backup_manager.dart';
+import '../services/google_drive_service.dart';
 import '../services/preferences_service.dart';
 
 class TenantAdminOverview {
@@ -35,17 +41,36 @@ class AppState extends ChangeNotifier {
     required this.repository,
     required this.preferences,
     AuthService? authService,
+    AppLockService? appLockService,
+    BackupManager? backupManager,
     DateTime Function()? clockProvider,
   })  : _authService = authService ?? InMemoryAuthService(),
-        _clockProvider = clockProvider ?? DateTime.now;
+        _appLockService = appLockService ?? LocalAuthAppLockService(),
+        _clockProvider = clockProvider ?? DateTime.now,
+        _backupManager = backupManager ??
+            BackupManager(clockProvider: clockProvider ?? DateTime.now);
 
   final DairyRepository repository;
   final PreferencesService preferences;
   final AuthService _authService;
+  final AppLockService _appLockService;
+  final BackupManager _backupManager;
   final DateTime Function() _clockProvider;
 
+  BackupMetadata _backupMetadata = const BackupMetadata();
+  String? _loadedBackupMetaTenantId;
+  final Map<String, DateTime> _lastReadNotificationsByTenant = {};
+  final Set<String> _loadedNotifReadTenants = {};
+
+  BackupManager get backupManager => _backupManager;
+  BackupMetadata get backupMetadata => _backupMetadata;
+
   ThemeMode _themeMode = ThemeMode.light;
+  AppThemePreset _themePreset = AppThemePreset.skyBlue;
   AppLanguage _language = AppLanguage.english;
+  bool _appLockEnabled = false;
+  bool _isAppLocked = false;
+  bool _isAuthenticatingLock = false;
   UserSession _session = const UserSession(
     role: UserRole.manager,
     activeTenantId: '',
@@ -90,7 +115,11 @@ class AppState extends ChangeNotifier {
   }
 
   ThemeMode get themeMode => _themeMode;
+  AppThemePreset get themePreset => _themePreset;
   AppLanguage get language => _language;
+  bool get appLockEnabled => _appLockEnabled;
+  bool get isAppLocked => _isAppLocked;
+  bool get isAuthenticatingLock => _isAuthenticatingLock;
   UserSession get session => _session;
   bool get isAuthenticated => _session.isAuthenticated;
   bool get canSwitchToSuperAdmin => _session.loginRole == UserRole.superAdmin;
@@ -111,6 +140,7 @@ class AppState extends ChangeNotifier {
     return AppAuthCredentials.adminEmail;
   }
   AppStrings get strings => StringsProvider.of(_language);
+  DateTime get currentDate => _clockProvider();
 
   void reportSyncError(String message) {
     _syncError = message;
@@ -165,6 +195,20 @@ class AppState extends ChangeNotifier {
 
   MusterFrequency get activeMusterFrequency =>
       activeTenant?.musterFrequency ?? MusterFrequency.days15;
+
+  WhatsAppSendMode get whatsappSendMode =>
+      activeTenant?.whatsappSendMode ?? WhatsAppSendMode.off;
+
+  String get whatsappWebhookUrl => activeTenant?.whatsappWebhookUrl ?? '';
+
+  String get whatsappFestivalMessage =>
+      activeTenant?.whatsappFestivalMessage ?? '';
+
+  SmsSendMode get smsSendMode => activeTenant?.smsSendMode ?? SmsSendMode.off;
+
+  String get smsWebhookUrl => activeTenant?.smsWebhookUrl ?? '';
+
+  String get smsFestivalMessage => activeTenant?.smsFestivalMessage ?? '';
 
   ManagerProfile? get activeManager {
     if (_session.activeManagerId != null) {
@@ -263,7 +307,12 @@ class AppState extends ChangeNotifier {
           summaries.fold(0.0, (s, r) => s + r.paymentsReceived),
       totalNetPendingBalance:
           summaries.fold(0.0, (s, r) => s + r.netPendingBalance),
-      activeFarmerCount: summaries.length,
+      activeFarmerCount: summaries
+          .where((s) =>
+              s.openingCarryForward != 0 ||
+              s.feedTakenAmount > 0 ||
+              s.paymentsReceived > 0)
+          .length,
     );
     _cachedSelectedCycleTotals = computed;
     _selectedTotalsVersion = _cacheVersion;
@@ -454,13 +503,21 @@ class AppState extends ChangeNotifier {
     String? cycleId,
     DateTime? month,
     int? year,
+    DateTime? startDate,
+    DateTime? endDate,
   }) {
     if (_periodReportsVersion != _cacheVersion) {
       _cachedPeriodReports.clear();
       _periodReportsVersion = _cacheVersion;
     }
+    final startKey = startDate != null
+        ? '${startDate.year}-${startDate.month}-${startDate.day}'
+        : '';
+    final endKey = endDate != null
+        ? '${endDate.year}-${endDate.month}-${endDate.day}'
+        : '';
     final cacheKey =
-        '${periodType.name}|${cycleId ?? ''}|${month?.year ?? ''}-${month?.month ?? ''}|${year ?? ''}';
+        '${periodType.name}|${cycleId ?? ''}|${month?.year ?? ''}-${month?.month ?? ''}|${year ?? ''}|$startKey|$endKey';
     final cached = _cachedPeriodReports[cacheKey];
     if (cached != null) return cached;
 
@@ -469,6 +526,8 @@ class AppState extends ChangeNotifier {
       cycleId: cycleId,
       month: month,
       year: year,
+      startDate: startDate,
+      endDate: endDate,
     );
     _cachedPeriodReports[cacheKey] = computed;
     return computed;
@@ -479,9 +538,86 @@ class AppState extends ChangeNotifier {
     String? cycleId,
     DateTime? month,
     int? year,
+    DateTime? startDate,
+    DateTime? endDate,
   }) {
     final orderedCycles = List<MusterCycle>.from(tenantCycles)
       ..sort((a, b) => a.startDate.compareTo(b.startDate));
+
+    if (periodType == ReportPeriodType.customRange) {
+      final now = _clockProvider();
+      final fallbackStart = DateTime(now.year, now.month, 1);
+      final fallbackEnd = DateTime(now.year, now.month, now.day);
+      var from = startDate ?? fallbackStart;
+      var to = endDate ?? fallbackEnd;
+      if (to.isBefore(from)) {
+        final tmp = from;
+        from = to;
+        to = tmp;
+      }
+      final startDay = DateTime(from.year, from.month, from.day);
+      final endDay = DateTime(to.year, to.month, to.day, 23, 59, 59, 999);
+      final isMilkBillOnly = activeTenant?.paymentCollectionMode ==
+          DairyPaymentCollectionMode.milkBillDeduction;
+
+      final rows = tenantFarmers.map((farmer) {
+        final rawOpening = _computePriorBalanceForFarmer(
+          farmer.id,
+          startDay,
+          isMilkBillOnly,
+        );
+        final opening = rawOpening.abs() < 0.01 ? 0.0 : rawOpening;
+
+        final issues = _snapshot.feedIssues
+            .where(
+              (i) =>
+                  i.tenantId == _activeTenantId &&
+                  i.farmerId == farmer.id &&
+                  !i.issuedDate.isBefore(startDay) &&
+                  !i.issuedDate.isAfter(endDay),
+            )
+            .toList()
+          ..sort((a, b) => b.issuedDate.compareTo(a.issuedDate));
+        final payments = _snapshot.payments
+            .where(
+              (p) =>
+                  p.tenantId == _activeTenantId &&
+                  p.farmerId == farmer.id &&
+                  !p.paymentDate.isBefore(startDay) &&
+                  !p.paymentDate.isAfter(endDay),
+            )
+            .toList()
+          ..sort((a, b) => b.paymentDate.compareTo(a.paymentDate));
+
+        final feedAmt = issues.fold<double>(0.0, (sum, i) => sum + i.totalCost);
+        final paidAmt = payments.fold<double>(0.0, (sum, p) => sum + p.amount);
+        final rawPending = opening + feedAmt - paidAmt;
+        return MemberReportRow(
+          farmer: farmer,
+          openingBalance: opening,
+          feedAmount: feedAmt,
+          paymentsAmount: paidAmt,
+          pendingBalance: rawPending <= 0.01 ? 0.0 : rawPending,
+          issueEntries: issues,
+          paymentRecords: payments,
+        );
+      }).toList();
+
+      return PeriodReportData(
+        periodType: ReportPeriodType.customRange,
+        periodLabel: AppFormatters.formatDateRange(startDay, to, _language),
+        totalOpeningBalance:
+            rows.fold(0.0, (sum, r) => sum + r.openingBalance),
+        totalFeedAmount: rows.fold(0.0, (sum, r) => sum + r.feedAmount),
+        totalPaymentsAmount:
+            rows.fold(0.0, (sum, r) => sum + r.paymentsAmount),
+        totalPendingBalance:
+            rows.fold(0.0, (sum, r) => sum + r.pendingBalance),
+        memberRows: rows,
+        startDate: startDay,
+        endDate: DateTime(to.year, to.month, to.day),
+      );
+    }
 
     if (periodType == ReportPeriodType.muster) {
       final allReportCycles = reportAvailableMusterCycles;
@@ -513,6 +649,7 @@ class AppState extends ChangeNotifier {
           23,
           59,
           59,
+          999,
         );
         final rows = tenantFarmers.map((farmer) {
           final issues = _snapshot.feedIssues
@@ -537,12 +674,13 @@ class AppState extends ChangeNotifier {
             ..sort((a, b) => b.paymentDate.compareTo(a.paymentDate));
           final feedAmt = issues.fold<double>(0.0, (s, e) => s + e.totalCost);
           final paidAmt = payments.fold<double>(0.0, (s, p) => s + p.amount);
+          final rawPending = feedAmt - paidAmt;
           return MemberReportRow(
             farmer: farmer,
             openingBalance: 0,
             feedAmount: feedAmt,
             paymentsAmount: paidAmt,
-            pendingBalance: math.max(0.0, feedAmt - paidAmt),
+            pendingBalance: rawPending <= 0.01 ? 0.0 : rawPending,
             issueEntries: issues,
             paymentRecords: payments,
           );
@@ -555,6 +693,8 @@ class AppState extends ChangeNotifier {
           totalPaymentsAmount: rows.fold(0.0, (s, r) => s + r.paymentsAmount),
           totalPendingBalance: rows.fold(0.0, (s, r) => s + r.pendingBalance),
           memberRows: rows,
+          startDate: targetCycle.startDate,
+          endDate: targetCycle.endDate,
         );
       }
       final summaries = repository.computeFarmerMusterSummaries(
@@ -585,11 +725,14 @@ class AppState extends ChangeNotifier {
         totalPendingBalance:
             rows.fold(0.0, (sum, r) => sum + r.pendingBalance),
         memberRows: rows,
+        startDate: targetCycle.startDate,
+        endDate: targetCycle.endDate,
       );
     }
 
     final List<MusterCycle> matchingCycles;
     final String periodLabel;
+    final DateTime periodStart;
     final bool Function(DateTime) dateMatches;
 
     if (periodType == ReportPeriodType.month) {
@@ -605,6 +748,7 @@ class AppState extends ChangeNotifier {
           )
           .toList();
       periodLabel = AppFormatters.formatMonthYear(targetMonth, _language);
+      periodStart = DateTime(targetMonth.year, targetMonth.month, 1);
       dateMatches = (d) =>
           d.year == targetMonth.year && d.month == targetMonth.month;
     } else {
@@ -615,9 +759,12 @@ class AppState extends ChangeNotifier {
       matchingCycles =
           orderedCycles.where((c) => c.startDate.year == targetYear).toList();
       periodLabel = '$targetYear';
+      periodStart = DateTime(targetYear, 1, 1);
       dateMatches = (d) => d.year == targetYear;
     }
 
+    final isMilkBillOnly = activeTenant?.paymentCollectionMode ==
+        DairyPaymentCollectionMode.milkBillDeduction;
     final openingMap = <String, double>{};
     if (matchingCycles.isNotEmpty) {
       final firstSummaries = repository.computeFarmerMusterSummaries(
@@ -629,15 +776,13 @@ class AppState extends ChangeNotifier {
       }
     }
 
-    final cycleIds = matchingCycles.map((c) => c.id).toSet();
     final rows = tenantFarmers.map((farmer) {
       final issues = _snapshot.feedIssues
           .where(
             (i) =>
                 i.tenantId == _activeTenantId &&
                 i.farmerId == farmer.id &&
-                (cycleIds.contains(i.musterCycleId) ||
-                    dateMatches(i.issuedDate)),
+                dateMatches(i.issuedDate),
           )
           .toList()
         ..sort((a, b) => b.issuedDate.compareTo(a.issuedDate));
@@ -646,22 +791,32 @@ class AppState extends ChangeNotifier {
             (p) =>
                 p.tenantId == _activeTenantId &&
                 p.farmerId == farmer.id &&
-                (cycleIds.contains(p.musterCycleId) ||
-                    dateMatches(p.paymentDate)),
+                dateMatches(p.paymentDate),
           )
           .toList()
         ..sort((a, b) => b.paymentDate.compareTo(a.paymentDate));
 
-      final opening = openingMap[farmer.id] ?? 0.0;
+      double opening;
+      if (openingMap.containsKey(farmer.id)) {
+        opening = openingMap[farmer.id]!;
+      } else {
+        opening = _computePriorBalanceForFarmer(
+          farmer.id,
+          periodStart,
+          isMilkBillOnly,
+        );
+      }
+      final cleanedOpening = opening.abs() < 0.01 ? 0.0 : opening;
       final feedAmt = issues.fold<double>(0.0, (sum, i) => sum + i.totalCost);
       final paidAmt = payments.fold<double>(0.0, (sum, p) => sum + p.amount);
+      final rawPending = cleanedOpening + feedAmt - paidAmt;
 
       return MemberReportRow(
         farmer: farmer,
-        openingBalance: math.max(0.0, opening),
+        openingBalance: cleanedOpening,
         feedAmount: feedAmt,
         paymentsAmount: paidAmt,
-        pendingBalance: math.max(0.0, opening + feedAmt - paidAmt),
+        pendingBalance: rawPending <= 0.01 ? 0.0 : rawPending,
         issueEntries: issues,
         paymentRecords: payments,
       );
@@ -676,6 +831,55 @@ class AppState extends ChangeNotifier {
       totalPendingBalance: rows.fold(0.0, (sum, r) => sum + r.pendingBalance),
       memberRows: rows,
     );
+  }
+
+  /// Computes prior opening balance strictly before [beforeDate]. In
+  /// `milkBillDeduction` mode, groups entries by cycle so cycles with explicit
+  /// payments never double-deduct non-deferred feed while unpaid legacy cycles
+  /// continue carrying forward deferred items only.
+  double _computePriorBalanceForFarmer(
+    String farmerId,
+    DateTime beforeDate,
+    bool isMilkBillOnly,
+  ) {
+    final priorIssues = _snapshot.feedIssues.where(
+      (i) =>
+          i.tenantId == _activeTenantId &&
+          i.farmerId == farmerId &&
+          i.issuedDate.isBefore(beforeDate),
+    );
+    final priorPayments = _snapshot.payments.where(
+      (p) =>
+          p.tenantId == _activeTenantId &&
+          p.farmerId == farmerId &&
+          p.paymentDate.isBefore(beforeDate),
+    );
+    if (!isMilkBillOnly) {
+      final totalFeed =
+          priorIssues.fold<double>(0.0, (sum, e) => sum + e.totalCost);
+      final totalPaid =
+          priorPayments.fold<double>(0.0, (sum, p) => sum + p.amount);
+      return totalFeed - totalPaid;
+    }
+
+    final cycleIds = <String>{
+      for (final i in priorIssues) i.musterCycleId,
+      for (final p in priorPayments) p.musterCycleId,
+    };
+    var carry = 0.0;
+    for (final cid in cycleIds) {
+      final cIssues = priorIssues.where((i) => i.musterCycleId == cid);
+      final cPaid = priorPayments
+          .where((p) => p.musterCycleId == cid)
+          .fold<double>(0.0, (sum, p) => sum + p.amount);
+      final allFeed = cIssues.fold<double>(0.0, (sum, e) => sum + e.totalCost);
+      final deferredFeed = cIssues
+          .where((e) => e.deferToNextMuster)
+          .fold<double>(0.0, (sum, e) => sum + e.totalCost);
+      final cycleFeed = cPaid > 0.01 ? allFeed : deferredFeed;
+      carry += cycleFeed - cPaid;
+    }
+    return carry;
   }
 
   List<FeedIssueEntry> get recentTenantFeedIssues {
@@ -752,29 +956,128 @@ class AppState extends ChangeNotifier {
 
   Future<void> loadPreferences() async {
     _themeMode = await preferences.loadThemeMode();
+    _themePreset = await preferences.loadThemePreset();
     _language = await preferences.loadLanguage();
     _adminName = await preferences.loadAdminName();
+    _appLockEnabled = await preferences.loadAppLockEnabled();
     final loadedSession = await preferences.loadSession();
     final validTenant = loadedSession.activeTenantId.isNotEmpty &&
         tenants.any((t) => t.id == loadedSession.activeTenantId);
-    final validManager = loadedSession.loginRole != UserRole.manager ||
-        (loadedSession.activeManagerId != null &&
-            _snapshot.managers.any(
+    final matchedManager = loadedSession.loginRole == UserRole.manager &&
+            loadedSession.activeManagerId != null
+        ? _snapshot.managers
+            .where(
               (m) => !m.isDeleted && m.id == loadedSession.activeManagerId,
-            ));
+            )
+            .firstOrNull
+        : null;
+    final passwordStillValid = matchedManager == null ||
+        loadedSession.sessionPasswordVersion == null ||
+        matchedManager.passwordVersion == loadedSession.sessionPasswordVersion;
+    final validManager = loadedSession.loginRole != UserRole.manager ||
+        (matchedManager != null && passwordStillValid);
     if (!validTenant || !validManager) {
       _session = loadedSession.copyWith(
         isAuthenticated: loadedSession.loginRole == UserRole.superAdmin &&
             loadedSession.isAuthenticated,
         activeTenantId: tenants.isNotEmpty ? tenants.first.id : '',
         clearManager: true,
+        clearPasswordVersion: true,
       );
     } else {
       _session = loadedSession;
     }
+    _isAppLocked = _appLockEnabled && _session.isAuthenticated;
     _syncRepositoryTenantScope();
+    await _ensureNotifReadLoaded(_activeTenantId);
     _initialized = true;
     notifyListeners();
+  }
+
+  Future<AppLockCapability> getAppLockCapability() =>
+      _appLockService.getCapability();
+
+  Future<AppLockResult> setAppLockEnabled(bool enabled) async {
+    if (_isAuthenticatingLock) return AppLockResult.cancelled;
+    final capability = await _appLockService.getCapability();
+
+    if (enabled) {
+      if (!capability.supported) return AppLockResult.notAvailable;
+      _isAuthenticatingLock = true;
+      notifyListeners();
+      AppLockResult result;
+      try {
+        result = await _appLockService.authenticate(
+          localizedReason: strings.appLockAuthReasonEnable,
+          biometricOnly: false,
+        );
+      } finally {
+        _isAuthenticatingLock = false;
+      }
+      if (result == AppLockResult.authenticated) {
+        _appLockEnabled = true;
+        _isAppLocked = false;
+        await preferences.saveAppLockEnabled(true);
+      }
+      notifyListeners();
+      return result;
+    } else {
+      if (capability.supported) {
+        _isAuthenticatingLock = true;
+        notifyListeners();
+        AppLockResult result;
+        try {
+          result = await _appLockService.authenticate(
+            localizedReason: strings.appLockAuthReasonDisable,
+            biometricOnly: false,
+          );
+        } finally {
+          _isAuthenticatingLock = false;
+        }
+        if (result != AppLockResult.authenticated &&
+            result != AppLockResult.notAvailable &&
+            result != AppLockResult.notEnrolled) {
+          notifyListeners();
+          return result;
+        }
+      }
+      _appLockEnabled = false;
+      _isAppLocked = false;
+      await preferences.saveAppLockEnabled(false);
+      notifyListeners();
+      return AppLockResult.authenticated;
+    }
+  }
+
+  void lockAppNow() {
+    if (!_appLockEnabled || !_session.isAuthenticated || _isAuthenticatingLock) {
+      return;
+    }
+    if (!_isAppLocked) {
+      _isAppLocked = true;
+      notifyListeners();
+    }
+  }
+
+  Future<AppLockResult> unlockWithDeviceAuth() async {
+    if (!_isAppLocked) return AppLockResult.authenticated;
+    if (_isAuthenticatingLock) return AppLockResult.cancelled;
+    _isAuthenticatingLock = true;
+    notifyListeners();
+    AppLockResult result;
+    try {
+      result = await _appLockService.authenticate(
+        localizedReason: strings.appLockAuthReasonUnlock,
+        biometricOnly: false,
+      );
+    } finally {
+      _isAuthenticatingLock = false;
+    }
+    if (result == AppLockResult.authenticated) {
+      _isAppLocked = false;
+    }
+    notifyListeners();
+    return result;
   }
 
   void _syncRepositoryTenantScope() {
@@ -792,6 +1095,13 @@ class AppState extends ChangeNotifier {
         _themeMode == ThemeMode.light ? ThemeMode.dark : ThemeMode.light;
     notifyListeners();
     await preferences.saveThemeMode(_themeMode);
+  }
+
+  Future<void> setThemePreset(AppThemePreset preset) async {
+    if (_themePreset == preset) return;
+    _themePreset = preset;
+    notifyListeners();
+    await preferences.saveThemePreset(preset);
   }
 
   Future<void> toggleLanguage() async {
@@ -830,6 +1140,7 @@ class AppState extends ChangeNotifier {
 
     var resolvedTenantId = tenants.isNotEmpty ? tenants.first.id : '';
     String? resolvedManagerId;
+    int? resolvedPasswordVersion;
 
     if (role == UserRole.superAdmin) {
       final result = await _authService.signInSuperAdmin(
@@ -856,9 +1167,11 @@ class AppState extends ChangeNotifier {
       }
       resolvedTenantId = matchedManager.tenantId;
       resolvedManagerId = matchedManager.id;
+      resolvedPasswordVersion = matchedManager.passwordVersion;
     }
 
     _selectedCycleIdOverride = null;
+    _isAppLocked = false;
     if (role == UserRole.superAdmin) {
       _adminName = _snapshot.adminNames[normalizedEmail] ?? '';
     }
@@ -869,6 +1182,7 @@ class AppState extends ChangeNotifier {
       activeTenantId: resolvedTenantId,
       activeManagerId: resolvedManagerId,
       userEmail: normalizedEmail,
+      sessionPasswordVersion: resolvedPasswordVersion,
     );
     _syncRepositoryTenantScope();
     notifyListeners();
@@ -907,10 +1221,259 @@ class AppState extends ChangeNotifier {
     );
   }
 
+  /// Verifies the currently signed-in user's login password before sensitive
+  /// actions such as clearing all dairy data.
+  Future<AuthActionResult> verifyCurrentLoginPassword(String password) async {
+    if (password.isEmpty) {
+      return (error: LoginError.emptyPassword, detail: null);
+    }
+    if (_session.loginRole == UserRole.superAdmin) {
+      return _authService.verifySuperAdminPassword(
+        email: _session.userEmail,
+        password: password,
+      );
+    }
+    final manager = activeManager ??
+        _snapshot.managers
+            .where(
+              (m) =>
+                  !m.isDeleted &&
+                  m.email.trim().toLowerCase() ==
+                      (_session.userEmail ?? '').trim().toLowerCase(),
+            )
+            .firstOrNull;
+    if (manager != null && manager.password == password) {
+      return (error: null, detail: null);
+    }
+    return (error: LoginError.invalidCredentials, detail: null);
+  }
+
+  /// Clears all business data for the active dairy tenant while preserving
+  /// the dairy profile, license, and manager login credentials.
+  Future<void> clearAllActiveTenantData() async {
+    if (_activeTenantId.isEmpty) {
+      throw StateError('No active dairy selected');
+    }
+    await repository.clearAllTenantData(_activeTenantId);
+    _selectedCycleIdOverride = null;
+    _lastReadNotificationsByTenant.remove(_activeTenantId);
+    if (preferences is SharedPreferencesService) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove('dairy_notif_last_read_$_activeTenantId');
+      } catch (_) {}
+    }
+    notifyListeners();
+  }
+
+  Future<void> _ensureNotifReadLoaded(String tenantId) async {
+    if (tenantId.isEmpty || _loadedNotifReadTenants.contains(tenantId)) return;
+    _loadedNotifReadTenants.add(tenantId);
+    if (preferences is! SharedPreferencesService) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('dairy_notif_last_read_$tenantId');
+      if (raw != null && raw.isNotEmpty) {
+        final parsed = DateTime.tryParse(raw);
+        if (parsed != null) {
+          _lastReadNotificationsByTenant[tenantId] = parsed;
+        }
+      }
+    } catch (_) {}
+  }
+
+  /// Chronological activity & alert notifications for the active dairy
+  /// (feed bags issued, payments received/cut, muster settlements, restocks,
+  /// and active low-stock alerts).
+  List<AppNotificationItem> get tenantNotifications {
+    final tenantId = _activeTenantId;
+    if (tenantId.isEmpty) return const [];
+    final isMr = _language == AppLanguage.marathi;
+    final lastRead = _lastReadNotificationsByTenant[tenantId];
+    final items = <AppNotificationItem>[];
+    final bagsWord = isMr ? 'बॅग' : 'Bags';
+    final farmersById = {
+      for (final f in _snapshot.farmers.where((f) => f.tenantId == tenantId))
+        f.id: f,
+    };
+    final feedsById = {
+      for (final f in _snapshot.feedItems.where((f) => f.tenantId == tenantId))
+        f.id: f,
+    };
+
+    String farmerLabel(String farmerId) {
+      final f = farmersById[farmerId];
+      if (f == null) return isMr ? 'सभासद' : 'Member';
+      final name = isMr ? f.marathiName : f.name;
+      return '$name (${f.cattleGroupCode})';
+    }
+
+    bool isItemUnread(DateTime ts) =>
+        lastRead == null ? true : ts.isAfter(lastRead);
+
+    // 1. Active low-stock alerts (always shown on top)
+    for (final feed in tenantFeeds.where((f) => f.isLowStock)) {
+      final feedName = isMr ? feed.nameMr : feed.nameEn;
+      items.add(
+        AppNotificationItem(
+          id: 'low_${feed.id}',
+          type: AppNotificationType.lowStock,
+          title: isMr ? 'कमी साठा: $feedName' : 'Low Stock: $feedName',
+          subtitle: isMr
+              ? 'शिल्लक ${AppFormatters.formatQty(feed.stockQty)} • अलर्ट ${AppFormatters.formatQty(feed.lowStockThreshold)}'
+              : 'Remaining ${AppFormatters.formatQty(feed.stockQty)} • Alert at ${AppFormatters.formatQty(feed.lowStockThreshold)}',
+          timestamp: feed.updatedAt,
+          badgeText: isMr ? 'कमी साठा' : 'Low Stock',
+          isUnread: isItemUnread(feed.updatedAt),
+        ),
+      );
+    }
+
+    // 2. Feed bags issued
+    for (final issue
+        in _snapshot.feedIssues.where((i) => i.tenantId == tenantId)) {
+      final feedName = isMr ? issue.feedNameMr : issue.feedNameEn;
+      final who = farmerLabel(issue.farmerId);
+      final qtyStr = AppFormatters.formatQty(issue.quantity);
+      final statusTag = issue.isFullySettled
+          ? (isMr ? 'सेटल' : 'Settled')
+          : (issue.isPartiallySettled
+              ? (isMr ? 'अंशतः' : 'Partial')
+              : (issue.deferToNextMuster
+                  ? (isMr ? 'पुढचे मस्टर' : 'Next Muster')
+                  : (isMr ? 'बाकी' : 'Pending')));
+      items.add(
+        AppNotificationItem(
+          id: 'iss_${issue.id}',
+          type: AppNotificationType.feedIssued,
+          title: isMr
+              ? '$who यांना खाद्य बॅग दिली'
+              : 'Feed issued to $who',
+          subtitle: '$qtyStr $bagsWord • $feedName'
+              '${issue.notes.trim().isNotEmpty ? ' • ${issue.notes.trim()}' : ''}',
+          timestamp: issue.issuedDate,
+          amountText: AppFormatters.formatInr(issue.totalCost),
+          badgeText: statusTag,
+          isUnread: isItemUnread(issue.issuedDate),
+        ),
+      );
+    }
+
+    // 3. Payments received / cut
+    for (final p in _snapshot.payments.where((p) => p.tenantId == tenantId)) {
+      final who = farmerLabel(p.farmerId);
+      final modeLabel = strings.paymentModeLabelOf(p.mode);
+      final isCut = p.mode == PaymentMode.adjustment;
+      items.add(
+        AppNotificationItem(
+          id: 'pay_${p.id}',
+          type: AppNotificationType.payment,
+          title: isCut
+              ? (isMr ? '$who यांचे पेमेंट कट केले' : 'Payment cut — $who')
+              : (isMr ? '$who यांची जमा नोंदवली' : 'Payment received — $who'),
+          subtitle: '$modeLabel'
+              '${p.note.trim().isNotEmpty ? ' • ${p.note.trim()}' : ''}',
+          timestamp: p.paymentDate,
+          amountText: AppFormatters.formatInr(p.amount),
+          badgeText: modeLabel,
+          isUnread: isItemUnread(p.paymentDate),
+        ),
+      );
+    }
+
+    // 4. Muster settlements
+    for (final rec
+        in _snapshot.settlementRecords.where((s) => s.tenantId == tenantId)) {
+      items.add(
+        AppNotificationItem(
+          id: 'settle_${rec.id}',
+          type: AppNotificationType.settlement,
+          title: isMr
+              ? 'मस्टर सेटलमेंट • ${rec.periodLabel}'
+              : 'Muster settled • ${rec.periodLabel}',
+          subtitle: isMr
+              ? 'कपात: ${AppFormatters.formatQty(rec.totalCutBags)} $bagsWord (${AppFormatters.formatInr(rec.totalCutAmount)}) • बाकी: ${AppFormatters.formatQty(rec.totalPendingBags)} $bagsWord'
+              : 'Cut: ${AppFormatters.formatQty(rec.totalCutBags)} $bagsWord (${AppFormatters.formatInr(rec.totalCutAmount)}) • Pending: ${AppFormatters.formatQty(rec.totalPendingBags)} $bagsWord',
+          timestamp: rec.settledAt,
+          amountText: AppFormatters.formatInr(rec.totalCutAmount),
+          badgeText: isMr ? 'अहवाल पहा' : 'View Report',
+          isUnread: isItemUnread(rec.settledAt),
+          settlementRecord: rec,
+        ),
+      );
+    }
+
+    // 5. Stock restocks
+    for (final r
+        in _snapshot.restockEntries.where((r) => r.tenantId == tenantId)) {
+      final feed = feedsById[r.feedItemId];
+      final feedName = feed == null
+          ? (isMr ? 'पशुखाद्य' : 'Feed')
+          : (isMr ? feed.nameMr : feed.nameEn);
+      final qtyStr = AppFormatters.formatQty(r.quantityAdded);
+      final rateNote = r.unitPrice > 0
+          ? ' @ ${AppFormatters.formatInr(r.unitPrice)}'
+          : '';
+      items.add(
+        AppNotificationItem(
+          id: 'restock_${r.id}',
+          type: AppNotificationType.restock,
+          title: isMr ? 'साठा जोडला: $feedName' : 'Stock added: $feedName',
+          subtitle: '+$qtyStr $bagsWord$rateNote'
+              '${r.note.trim().isNotEmpty ? ' • ${r.note.trim()}' : ''}',
+          timestamp: r.restockDate,
+          badgeText: isMr ? 'रीस्टॉक' : 'Restock',
+          isUnread: isItemUnread(r.restockDate),
+        ),
+      );
+    }
+
+    items.sort((a, b) {
+      if (a.type == AppNotificationType.lowStock &&
+          b.type != AppNotificationType.lowStock) {
+        return -1;
+      }
+      if (b.type == AppNotificationType.lowStock &&
+          a.type != AppNotificationType.lowStock) {
+        return 1;
+      }
+      return b.timestamp.compareTo(a.timestamp);
+    });
+    return items;
+  }
+
+  int get unreadNotificationCount =>
+      tenantNotifications.where((n) => n.isUnread).length;
+
+  Future<void> markAllNotificationsRead() async {
+    final tenantId = _activeTenantId;
+    if (tenantId.isEmpty) return;
+    final items = tenantNotifications;
+    var marker = _clockProvider();
+    for (final item in items) {
+      if (item.timestamp.isAfter(marker)) {
+        marker = item.timestamp;
+      }
+    }
+    _lastReadNotificationsByTenant[tenantId] = marker;
+    _loadedNotifReadTenants.add(tenantId);
+    if (preferences is SharedPreferencesService) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+          'dairy_notif_last_read_$tenantId',
+          marker.toIso8601String(),
+        );
+      } catch (_) {}
+    }
+    notifyListeners();
+  }
+
   Future<void> logout() async {
     await _authService.signOut();
     _selectedCycleIdOverride = null;
     _adminName = '';
+    _isAppLocked = false;
     _session = _session.copyWith(
       isAuthenticated: false,
       clearUserEmail: true,
@@ -958,19 +1521,37 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  String? issueFeed({
+  /// Returns the selected cycle if it exists in recorded storage; otherwise
+  /// falls back to the tenant's active (or latest) recorded cycle so writes
+  /// never fail on virtual/historical report cycles (`hist_*`).
+  ({MusterCycle? cycle, bool fellBack}) get _writableCycleInfo {
+    final recorded = tenantCycles;
+    if (recorded.isEmpty) return (cycle: null, fellBack: false);
+    final selected = selectedCycle;
+    if (selected != null && recorded.any((c) => c.id == selected.id)) {
+      return (cycle: selected, fellBack: false);
+    }
+    final active = recorded.where((c) => c.status == MusterStatus.active);
+    return (
+      cycle: active.isNotEmpty ? active.first : recorded.first,
+      fellBack: true,
+    );
+  }
+
+  ({String? error, FeedIssueEntry? entry}) issueFeedWithReceipt({
     required String farmerId,
     required String feedItemId,
     required double quantity,
     String notes = '',
     bool deferToNextMuster = false,
   }) {
-    final cycle = selectedCycle;
+    final writable = _writableCycleInfo;
+    final cycle = writable.cycle;
     if (cycle == null || _activeTenantId.isEmpty) {
-      return strings.invalidInputError;
+      return (error: strings.invalidInputError, entry: null);
     }
     try {
-      repository.issueFeed(
+      final entry = repository.issueFeed(
         tenantId: _activeTenantId,
         musterCycleId: cycle.id,
         farmerId: farmerId,
@@ -980,13 +1561,32 @@ class AppState extends ChangeNotifier {
         notes: notes,
         deferToNextMuster: deferToNextMuster,
       );
+      if (writable.fellBack) {
+        _selectedCycleIdOverride = null;
+      }
       notifyListeners();
-      return null;
+      return (error: null, entry: entry);
     } on StateError {
-      return strings.stockInsufficientError;
+      return (error: strings.stockInsufficientError, entry: null);
     } on ArgumentError {
-      return strings.invalidInputError;
+      return (error: strings.invalidInputError, entry: null);
     }
+  }
+
+  String? issueFeed({
+    required String farmerId,
+    required String feedItemId,
+    required double quantity,
+    String notes = '',
+    bool deferToNextMuster = false,
+  }) {
+    return issueFeedWithReceipt(
+      farmerId: farmerId,
+      feedItemId: feedItemId,
+      quantity: quantity,
+      notes: notes,
+      deferToNextMuster: deferToNextMuster,
+    ).error;
   }
 
   void toggleFeedIssueDeferToNextMuster(String issueId) {
@@ -1012,6 +1612,24 @@ class AppState extends ChangeNotifier {
         quantityToAdd: quantityToAdd,
         newUnitPrice: newUnitPrice,
         note: note,
+      );
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  bool updateLowStockThreshold({
+    required String feedItemId,
+    required double lowStockThreshold,
+  }) {
+    if (_activeTenantId.isEmpty) return false;
+    try {
+      repository.updateLowStockThreshold(
+        tenantId: _activeTenantId,
+        feedItemId: feedItemId,
+        lowStockThreshold: lowStockThreshold,
       );
       notifyListeners();
       return true;
@@ -1191,7 +1809,8 @@ class AppState extends ChangeNotifier {
     required PaymentMode mode,
     String note = '',
   }) {
-    final cycle = selectedCycle;
+    final writable = _writableCycleInfo;
+    final cycle = writable.cycle;
     if (cycle == null || _activeTenantId.isEmpty) return false;
     try {
       repository.recordPayment(
@@ -1203,6 +1822,9 @@ class AppState extends ChangeNotifier {
         mode: mode,
         note: note,
       );
+      if (writable.fellBack) {
+        _selectedCycleIdOverride = null;
+      }
       notifyListeners();
       return true;
     } catch (_) {
@@ -1210,8 +1832,55 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  ({bool ok, int count, double totalAmount, bool closedCycle})
+      recordBulkPayments({
+    required List<BulkPaymentItem> entries,
+    required PaymentMode mode,
+    bool closeCycleAndStartNext = false,
+  }) {
+    final writable = _writableCycleInfo;
+    final cycle = writable.cycle;
+    if (cycle == null || _activeTenantId.isEmpty) {
+      return (ok: false, count: 0, totalAmount: 0.0, closedCycle: false);
+    }
+    try {
+      final positiveEntries =
+          entries.where((e) => e.amount > 0.009).toList();
+      final created = positiveEntries.isEmpty
+          ? const <PaymentRecord>[]
+          : repository.recordBulkPayments(
+              tenantId: _activeTenantId,
+              musterCycleId: cycle.id,
+              entries: positiveEntries,
+              paymentDate: _clockProvider(),
+              mode: mode,
+            );
+      var closed = false;
+      if (closeCycleAndStartNext) {
+        final next = repository.settleAndStartNextMusterCycle(
+          tenantId: _activeTenantId,
+          currentCycleId: cycle.id,
+        );
+        _selectedCycleIdOverride = next.id;
+        closed = true;
+      } else if (writable.fellBack) {
+        _selectedCycleIdOverride = null;
+      }
+      final total = created.fold<double>(0.0, (sum, p) => sum + p.amount);
+      notifyListeners();
+      return (
+        ok: true,
+        count: created.length,
+        totalAmount: total,
+        closedCycle: closed,
+      );
+    } catch (_) {
+      return (ok: false, count: 0, totalAmount: 0.0, closedCycle: false);
+    }
+  }
+
   void settleAndStartNextCycle() {
-    final cycle = selectedCycle;
+    final cycle = _writableCycleInfo.cycle;
     if (cycle == null || _activeTenantId.isEmpty) return;
     final next = repository.settleAndStartNextMusterCycle(
       tenantId: _activeTenantId,
@@ -1243,6 +1912,45 @@ class AppState extends ChangeNotifier {
     };
   }
 
+  MusterCuttingMode get activeCuttingMode =>
+      activeTenant?.cuttingMode ?? MusterCuttingMode.bagWise;
+
+  List<MusterSettlementRecord> get tenantSettlementRecords {
+    final list = _snapshot.settlementRecords
+        .where((s) => s.tenantId == _activeTenantId)
+        .toList()
+      ..sort((a, b) => b.settledAt.compareTo(a.settledAt));
+    return list;
+  }
+
+  MusterSettlementRecord? recordMusterSettlement({
+    required String periodLabel,
+    required DateTime startDate,
+    required DateTime endDate,
+    required MusterCuttingMode cuttingMode,
+    required PaymentMode paymentMode,
+    required List<MusterSettlementMemberLine> memberLines,
+  }) {
+    final cycle = _writableCycleInfo.cycle;
+    if (cycle == null || _activeTenantId.isEmpty) return null;
+    try {
+      final record = repository.recordMusterSettlement(
+        tenantId: _activeTenantId,
+        musterCycleId: cycle.id,
+        periodLabel: periodLabel,
+        startDate: startDate,
+        endDate: endDate,
+        cuttingMode: cuttingMode,
+        paymentMode: paymentMode,
+        memberLines: memberLines,
+      );
+      notifyListeners();
+      return record;
+    } catch (_) {
+      return null;
+    }
+  }
+
   bool updateManagerSettings({
     String? dairyNameEn,
     String? dairyNameMr,
@@ -1250,8 +1958,15 @@ class AppState extends ChangeNotifier {
     required String ownerOrManagerName,
     required String contactNo,
     required MusterFrequency musterFrequency,
+    MusterCuttingMode? cuttingMode,
     DairyPaymentCollectionMode? paymentCollectionMode,
     List<int>? musterPaymentDays,
+    WhatsAppSendMode? whatsappSendMode,
+    String? whatsappWebhookUrl,
+    String? whatsappFestivalMessage,
+    SmsSendMode? smsSendMode,
+    String? smsWebhookUrl,
+    String? smsFestivalMessage,
   }) {
     if (_activeTenantId.isEmpty) return false;
     try {
@@ -1263,11 +1978,48 @@ class AppState extends ChangeNotifier {
         ownerOrManagerName: ownerOrManagerName,
         contactNo: contactNo,
         musterFrequency: musterFrequency,
+        cuttingMode: cuttingMode,
         paymentCollectionMode: paymentCollectionMode,
         musterPaymentDays: musterPaymentDays,
+        whatsappSendMode: whatsappSendMode,
+        whatsappWebhookUrl: whatsappWebhookUrl,
+        whatsappFestivalMessage: whatsappFestivalMessage,
+        smsSendMode: smsSendMode,
+        smsWebhookUrl: smsWebhookUrl,
+        smsFestivalMessage: smsFestivalMessage,
         activeManagerId: activeManager?.id,
       );
       _selectedCycleIdOverride = null;
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Persists the separate Marathi festival message immediately for WhatsApp or SMS.
+  bool saveFestivalMessage({
+    required bool isSms,
+    required String message,
+  }) {
+    final tenant = activeTenant;
+    if (tenant == null) return false;
+    final owner = tenant.ownerName.isNotEmpty
+        ? tenant.ownerName
+        : (activeManager?.fullName ?? tenant.name);
+    final phone = tenant.phone.isNotEmpty
+        ? tenant.phone
+        : (activeManager?.phone ?? '9800000000');
+    try {
+      repository.updateTenantSettings(
+        tenantId: tenant.id,
+        ownerOrManagerName: owner,
+        contactNo: phone,
+        musterFrequency: tenant.musterFrequency,
+        whatsappFestivalMessage: isSms ? null : message.trim(),
+        smsFestivalMessage: isSms ? message.trim() : null,
+        activeManagerId: activeManager?.id,
+      );
       notifyListeners();
       return true;
     } catch (_) {
@@ -1474,6 +2226,229 @@ class AppState extends ChangeNotifier {
     if (_activeTenantId.isEmpty) return '{}';
     final map = repository.exportTenantBackupData(_activeTenantId);
     return const JsonEncoder.withIndent('  ').convert(map);
+  }
+
+  /// Exports non-secret app display preferences for inclusion in backups.
+  Map<String, dynamic> exportSafeAppSettings() => {
+        'language': _language.name,
+        'themeMode': _themeMode.name,
+        'themePreset': _themePreset.name,
+      };
+
+  Future<BackupMetadata> loadBackupMetadata({bool force = false}) async {
+    if (_activeTenantId.isEmpty) {
+      _backupMetadata = const BackupMetadata();
+      _loadedBackupMetaTenantId = null;
+      return _backupMetadata;
+    }
+    if (!force && _loadedBackupMetaTenantId == _activeTenantId) {
+      return _backupMetadata;
+    }
+    _backupMetadata = await _backupManager.loadMetadata(_activeTenantId);
+    _loadedBackupMetaTenantId = _activeTenantId;
+    notifyListeners();
+    return _backupMetadata;
+  }
+
+  void _setBackupMetadata(BackupMetadata meta) {
+    _backupMetadata = meta;
+    _loadedBackupMetaTenantId = _activeTenantId;
+    notifyListeners();
+  }
+
+  Future<LocalBackupFileResult> createLocalBackup() async {
+    if (_activeTenantId.isEmpty) {
+      throw const BackupException(
+        BackupErrorCode.localStorageError,
+        'No active dairy selected.',
+      );
+    }
+    final res = await _backupManager.createLocalBackup(
+      tenantId: _activeTenantId,
+      fullTenantData: repository.exportFullTenantBackupData(_activeTenantId),
+      appSettings: exportSafeAppSettings(),
+    );
+    _setBackupMetadata(res.metadata);
+    return res.file;
+  }
+
+  Future<({bool shared, LocalBackupFileResult file})> shareLocalBackup() async {
+    if (_activeTenantId.isEmpty) {
+      throw const BackupException(
+        BackupErrorCode.localStorageError,
+        'No active dairy selected.',
+      );
+    }
+    final res = await _backupManager.shareLocalBackup(
+      tenantId: _activeTenantId,
+      fullTenantData: repository.exportFullTenantBackupData(_activeTenantId),
+      appSettings: exportSafeAppSettings(),
+    );
+    _setBackupMetadata(res.metadata);
+    return (shared: res.shared, file: res.file);
+  }
+
+  Future<PickedBackupFile?> pickLocalBackupFile() =>
+      _backupManager.pickLocalBackupFile();
+
+  Future<GoogleDriveAuthAccount> connectGoogleDrive() async {
+    final res = await _backupManager.connectGoogleDrive(_activeTenantId);
+    _setBackupMetadata(res.metadata);
+    return res.account;
+  }
+
+  Future<({GoogleDriveAuthAccount account, bool accountChanged})>
+      switchGoogleDriveAccount() async {
+    final res = await _backupManager.switchGoogleAccount(_activeTenantId);
+    _setBackupMetadata(res.metadata);
+    return (account: res.account, accountChanged: res.accountChanged);
+  }
+
+  Future<void> disconnectGoogleDrive() async {
+    final meta = await _backupManager.disconnectGoogleDrive(_activeTenantId);
+    _setBackupMetadata(meta);
+  }
+
+  Future<String?> testGoogleDriveConnection() async {
+    try {
+      final res = await _backupManager.testDriveConnection(_activeTenantId);
+      _setBackupMetadata(res.metadata);
+      return res.email;
+    } catch (_) {
+      final meta = await _backupManager.loadMetadata(_activeTenantId);
+      _setBackupMetadata(meta);
+      rethrow;
+    }
+  }
+
+  Future<void> setAutoBackupEnabled(bool enabled) async {
+    final meta =
+        await _backupManager.setAutoBackupEnabled(_activeTenantId, enabled);
+    _setBackupMetadata(meta);
+  }
+
+  Future<({DriveBackupFile file, bool updatedExisting})> backupNowToDrive({
+    bool isAuto = false,
+  }) async {
+    if (_activeTenantId.isEmpty) {
+      throw const BackupException(
+        BackupErrorCode.notConnected,
+        'No active dairy selected.',
+      );
+    }
+    try {
+      final res = await _backupManager.uploadBackupToDrive(
+        tenantId: _activeTenantId,
+        fullTenantData: repository.exportFullTenantBackupData(_activeTenantId),
+        appSettings: exportSafeAppSettings(),
+        isAuto: isAuto,
+      );
+      _setBackupMetadata(res.metadata);
+      return (file: res.file, updatedExisting: res.updatedExisting);
+    } catch (_) {
+      final meta = await _backupManager.loadMetadata(_activeTenantId);
+      _setBackupMetadata(meta);
+      rethrow;
+    }
+  }
+
+  /// Safe post-UI hook for automatic 2-day backup. Never throws or crashes.
+  Future<void> runAutoBackupIfDue() async {
+    if (!_session.isAuthenticated || _activeTenantId.isEmpty) return;
+    try {
+      final meta = await _backupManager.runAutoBackupIfDue(
+        tenantId: _activeTenantId,
+        exportFullTenantData: () =>
+            repository.exportFullTenantBackupData(_activeTenantId),
+        exportAppSettings: exportSafeAppSettings,
+      );
+      if (meta != null) {
+        _setBackupMetadata(meta);
+      }
+    } catch (_) {
+      // Never crash or close the app on background backup errors.
+    }
+  }
+
+  Future<List<DriveBackupFile>> listDriveBackups() =>
+      _backupManager.listDriveBackups(_activeTenantId);
+
+  Future<DecodedBackupPackage> restoreBackupFromBytes({
+    required Uint8List bytes,
+    required String filename,
+    required BackupSource source,
+  }) async {
+    if (_activeTenantId.isEmpty) {
+      throw const BackupException(
+        BackupErrorCode.restoreFailure,
+        'No active dairy selected.',
+      );
+    }
+    final res = await _backupManager.restoreFromBytes(
+      tenantId: _activeTenantId,
+      backupBytes: bytes,
+      filename: filename,
+      source: source,
+      exportCurrentTenantData: () =>
+          repository.exportFullTenantBackupData(_activeTenantId),
+      exportCurrentAppSettings: exportSafeAppSettings,
+      applyRestore: (pkg) => repository.restoreTenantBackupData(
+        tenantId: _activeTenantId,
+        backupMap: pkg.rawAppData,
+      ),
+      rollbackRestore: (safetyData) {
+        repository.restoreTenantBackupData(
+          tenantId: _activeTenantId,
+          backupMap: safetyData,
+        );
+      },
+    );
+
+    // Apply safe display preferences if present in backup.
+    final langRaw = res.package.settings['language']?.toString();
+    if (langRaw == AppLanguage.marathi.name) {
+      _language = AppLanguage.marathi;
+      await preferences.saveLanguage(_language);
+    } else if (langRaw == AppLanguage.english.name) {
+      _language = AppLanguage.english;
+      await preferences.saveLanguage(_language);
+    }
+    final modeRaw = res.package.settings['themeMode']?.toString();
+    if (modeRaw == ThemeMode.dark.name) {
+      _themeMode = ThemeMode.dark;
+      await preferences.saveThemeMode(_themeMode);
+    } else if (modeRaw == ThemeMode.light.name) {
+      _themeMode = ThemeMode.light;
+      await preferences.saveThemeMode(_themeMode);
+    }
+    final presetRaw = res.package.settings['themePreset']?.toString();
+    if (presetRaw != null) {
+      for (final p in AppThemePreset.values) {
+        if (p.name == presetRaw) {
+          _themePreset = p;
+          await preferences.saveThemePreset(_themePreset);
+          break;
+        }
+      }
+    }
+
+    _selectedCycleIdOverride = null;
+    _setBackupMetadata(res.metadata);
+    return res.package;
+  }
+
+  Future<DecodedBackupPackage> restoreBackupFromDrive(
+    DriveBackupFile driveFile,
+  ) async {
+    final bytes = await _backupManager.downloadDriveBackupBytes(
+      tenantId: _activeTenantId,
+      fileId: driveFile.id,
+    );
+    return restoreBackupFromBytes(
+      bytes: bytes,
+      filename: driveFile.name,
+      source: BackupSource.drive,
+    );
   }
 
   bool restoreActiveTenantBackupJson(String rawJson) {

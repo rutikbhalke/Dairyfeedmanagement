@@ -1,18 +1,13 @@
 import 'package:flutter/services.dart';
-import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/tenant_models.dart';
+import 'backup_codec.dart';
 import 'backup_file_helper.dart';
 
 class BackupService {
   static String buildBackupFilename(DairyTenant tenant, DateTime now) {
-    final slug = tenant.name
-        .toLowerCase()
-        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
-        .replaceAll(RegExp(r'^_+|_+$'), '');
-    final dateStr = DateFormat('yyyy-MM-dd').format(now);
-    return 'DairyBook_Backup_${slug.isEmpty ? 'dairy' : slug}_${tenant.backupFrequency.name}_$dateStr.json';
+    return BackupCodec.buildLocalFilename(now);
   }
 
   static Future<bool> saveOrShareBackup({

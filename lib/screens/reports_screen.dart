@@ -1,18 +1,21 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
-import '../localization/app_strings.dart';
 import '../localization/formatters.dart';
 import '../models/app_preferences.dart';
 import '../models/report_models.dart';
-import '../models/tenant_models.dart';
 import '../services/pdf_report_service.dart';
-import '../services/print_helper.dart';
-import '../services/share_service.dart';
 import '../state/app_state.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/muster_settlement_preview_dialog.dart';
+import '../widgets/period_picker_dialog.dart';
 
+/// Clean, uncluttered 2-mode Reports screen:
+/// 1) All Reports (summary dashboard + member list + Print A4 / Share PDF +
+///    Previous Settled Reports date-wise at bottom)
+/// 2) Member Report (member picker + same Muster / Date-wise selector +
+///    member dashboard + bag history with Settled / Pending status + Print/PDF)
 class ReportsScreen extends StatefulWidget {
   const ReportsScreen({super.key});
 
@@ -21,815 +24,732 @@ class ReportsScreen extends StatefulWidget {
 }
 
 class _ReportsScreenState extends State<ReportsScreen> {
-  ReportPeriodType _periodType = ReportPeriodType.muster;
+  bool _isMemberTab = false;
+  bool _isCustomDateRange = false;
   String? _selectedCycleId;
-  DateTime? _selectedMonth;
-  int? _selectedYear;
+  DateTime? _customStartDate;
+  DateTime? _customEndDate;
+  String? _selectedFarmerId;
+
+  DateTime _resolveStart(AppState appState) {
+    final cycle = appState.reportAvailableMusterCycles
+        .where((c) => c.id == _selectedCycleId)
+        .firstOrNull ??
+        appState.selectedCycle;
+    if (cycle != null) {
+      return DateTime(cycle.startDate.year, cycle.startDate.month, cycle.startDate.day);
+    }
+    return DateTime(appState.currentDate.year, appState.currentDate.month, 1);
+  }
+
+  DateTime _resolveEnd(AppState appState) {
+    final cycle = appState.reportAvailableMusterCycles
+        .where((c) => c.id == _selectedCycleId)
+        .firstOrNull ??
+        appState.selectedCycle;
+    if (cycle != null) {
+      return DateTime(cycle.endDate.year, cycle.endDate.month, cycle.endDate.day);
+    }
+    return appState.currentDate;
+  }
+
+  Future<void> _openPeriodPicker(BuildContext context, AppState appState) async {
+    final selection = await showReportPeriodPicker(
+      context: context,
+      cycles: appState.reportAvailableMusterCycles,
+      selectedCycleId: _selectedCycleId ?? appState.selectedCycle?.id,
+      initialStartDate: _customStartDate ?? _resolveStart(appState),
+      initialEndDate: _customEndDate ?? _resolveEnd(appState),
+      today: appState.currentDate,
+      language: appState.language,
+      strings: appState.strings,
+      startOnDateRange: _isCustomDateRange,
+    );
+    if (selection == null || !mounted) return;
+    setState(() {
+      switch (selection) {
+        case MusterCycleSelection(:final cycleId):
+          _isCustomDateRange = false;
+          _selectedCycleId = cycleId;
+        case CustomDateRangeSelection(:final startDate, :final endDate):
+          _isCustomDateRange = true;
+          _customStartDate = startDate;
+          _customEndDate = endDate;
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final appState = context.watch<AppState>();
     final strings = appState.strings;
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isMr = appState.language == AppLanguage.marathi;
+    final bagsWord = isMr ? 'बॅग' : 'Bags';
 
     final cycles = appState.reportAvailableMusterCycles;
-    final months = appState.reportAvailableMonths;
-    final years = appState.reportAvailableYears;
-
     final effectiveCycleId = (_selectedCycleId != null &&
             cycles.any((c) => c.id == _selectedCycleId))
         ? _selectedCycleId
         : (appState.selectedCycle?.id ?? cycles.firstOrNull?.id);
-
-    final effectiveMonth = (_selectedMonth != null
-            ? months
-                .where(
-                  (m) =>
-                      m.year == _selectedMonth!.year &&
-                      m.month == _selectedMonth!.month,
-                )
-                .firstOrNull
-            : null) ??
-        months.firstOrNull;
-
-    final effectiveYear =
-        (_selectedYear != null && years.contains(_selectedYear))
-            ? _selectedYear
-            : years.firstOrNull;
+    final effectiveCycle =
+        cycles.where((c) => c.id == effectiveCycleId).firstOrNull;
+    final effectiveStart = _customStartDate ?? _resolveStart(appState);
+    final effectiveEnd = _customEndDate ?? _resolveEnd(appState);
 
     final report = appState.buildPeriodReport(
-      periodType: _periodType,
+      periodType: _isCustomDateRange
+          ? ReportPeriodType.customRange
+          : ReportPeriodType.muster,
       cycleId: effectiveCycleId,
-      month: effectiveMonth,
-      year: effectiveYear,
+      startDate: effectiveStart,
+      endDate: effectiveEnd,
     );
+
+    final periodLabel = _isCustomDateRange
+        ? AppFormatters.formatDateRange(effectiveStart, effectiveEnd, appState.language)
+        : (effectiveCycle != null
+            ? AppFormatters.formatMusterRange(effectiveCycle, appState.language)
+            : '-');
+
+    final farmers = appState.tenantFarmers;
+    final selectedFarmerId = (_selectedFarmerId != null &&
+            farmers.any((f) => f.id == _selectedFarmerId))
+        ? _selectedFarmerId
+        : farmers.firstOrNull?.id;
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
         SectionHeader(title: strings.reportsTitle),
         const SizedBox(height: 10),
-        SegmentedButton<ReportPeriodType>(
+
+        // Clean 2-tab pill switcher: All Reports | Member Report
+        SegmentedButton<bool>(
+          key: const Key('reports_mode_switcher'),
           showSelectedIcon: false,
           segments: [
-            ButtonSegment<ReportPeriodType>(
-              value: ReportPeriodType.muster,
+            ButtonSegment(
+              value: false,
+              icon: const Icon(Icons.groups_rounded, size: 17),
               label: Text(
-                strings.reportTypeMuster,
+                isMr ? 'सर्व अहवाल' : 'All Reports',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            ButtonSegment<ReportPeriodType>(
-              value: ReportPeriodType.month,
+            ButtonSegment(
+              value: true,
+              icon: const Icon(Icons.person_rounded, size: 17),
               label: Text(
-                strings.reportTypeMonth,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            ButtonSegment<ReportPeriodType>(
-              value: ReportPeriodType.year,
-              label: Text(
-                strings.reportTypeYear,
+                isMr ? 'सभासद अहवाल' : 'Member Report',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
           ],
-          selected: {_periodType},
-          onSelectionChanged: (sel) {
-            final next = sel.first;
-            setState(() => _periodType = next);
-            if (next != ReportPeriodType.muster) {
-              appState.loadMoreFeedIssues();
-              appState.loadMorePayments();
-              appState.loadMoreMusterCycles();
-            }
-          },
+          selected: {_isMemberTab},
+          onSelectionChanged: (sel) => setState(() => _isMemberTab = sel.first),
         ),
         const SizedBox(height: 12),
-        if (_periodType == ReportPeriodType.muster && cycles.isNotEmpty)
+
+        // Member selector when in Member Report mode
+        if (_isMemberTab) ...[
           SearchableDropdownField<String>(
-            value: effectiveCycleId,
-            labelText: strings.selectMusterCycle,
-            prefixIcon: const Icon(Icons.calendar_month_outlined),
-            searchHintText: strings.searchDropdownHint,
+            key: const Key('reports_member_dropdown'),
+            value: selectedFarmerId,
+            labelText: isMr ? 'सभासद निवडा' : 'Select Member',
+            prefixIcon: const Icon(Icons.person_search_rounded),
+            searchHintText: strings.searchMemberOrIdHint,
             noResultsText: strings.noSearchResultsText,
-            items: cycles.map((c) {
-              final label = AppFormatters.formatMusterRange(c, appState.language);
-              final status = strings.musterStatusLabel(c.status);
+            items: farmers.map((f) {
+              final name = isMr ? f.marathiName : f.name;
               return SearchableDropdownItem(
-                value: c.id,
-                label: '$label ($status)',
+                value: f.id,
+                label: '${f.cattleGroupCode} • $name',
+                subtitle: f.phone,
+                searchText: '${f.cattleGroupCode} ${f.name} ${f.marathiName} ${f.phone}',
               );
             }).toList(),
-            onChanged: (val) {
-              setState(() => _selectedCycleId = val);
-              appState.loadMoreFeedIssues();
-              appState.loadMorePayments();
-            },
-          )
-        else if (_periodType == ReportPeriodType.month && months.isNotEmpty)
-          SearchableDropdownField<DateTime>(
-            value: effectiveMonth,
-            labelText: strings.selectMonthLabel,
-            prefixIcon: const Icon(Icons.date_range_outlined),
-            searchHintText: strings.searchDropdownHint,
-            noResultsText: strings.noSearchResultsText,
-            items: months.map((m) {
-              return SearchableDropdownItem(
-                value: m,
-                label: AppFormatters.formatMonthYear(m, appState.language),
-              );
-            }).toList(),
-            onChanged: (val) => setState(() => _selectedMonth = val),
-          )
-        else if (_periodType == ReportPeriodType.year && years.isNotEmpty)
-          SearchableDropdownField<int>(
-            value: effectiveYear,
-            labelText: strings.selectYearLabel,
-            prefixIcon: const Icon(Icons.calendar_today_outlined),
-            searchHintText: strings.searchDropdownHint,
-            noResultsText: strings.noSearchResultsText,
-            items: years.map((y) {
-              return SearchableDropdownItem(
-                value: y,
-                label: '$y',
-              );
-            }).toList(),
-            onChanged: (val) => setState(() => _selectedYear = val),
+            onChanged: (v) => setState(() => _selectedFarmerId = v),
           ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: FilledButton.tonalIcon(
-                key: const Key('view_print_report_btn'),
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => ReportPreviewScreen(report: report),
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.print_rounded, size: 18),
-                label: Text(
-                  strings.viewPrintReportBtn,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
+          const SizedBox(height: 10),
+        ],
+
+        // Unified Muster / Date-wise selector
+        InkWell(
+          key: const Key('reports_unified_period_btn'),
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => _openPeriodPicker(context, appState),
+          child: InputDecorator(
+            decoration: InputDecoration(
+              labelText: _isCustomDateRange
+                  ? (isMr ? 'तारीख निवड' : 'Date Range')
+                  : strings.selectMusterCycle,
+              prefixIcon: Icon(
+                _isCustomDateRange
+                    ? Icons.date_range_rounded
+                    : Icons.calendar_month_rounded,
+                size: 20,
+              ),
+              suffixIcon: const Icon(Icons.keyboard_arrow_down_rounded),
+              isDense: true,
+            ),
+            child: Text(
+              periodLabel,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w700,
               ),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: FilledButton.icon(
-                key: const Key('share_pdf_whatsapp_btn'),
-                onPressed: () => _shareReportPdf(context, report),
-                icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
-                label: Text(
-                  strings.sharePdfWhatsAppBtn,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
-        const SizedBox(height: 14),
-        if (report.memberRows.isEmpty)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(
-                strings.noMembersYet,
-                style: TextStyle(color: scheme.onSurfaceVariant),
-              ),
-            ),
+        const SizedBox(height: 12),
+
+        if (!_isMemberTab)
+          ..._buildAllReportsBody(
+            context,
+            appState: appState,
+            report: report,
+            isMr: isMr,
+            bagsWord: bagsWord,
+            scheme: scheme,
+            theme: theme,
           )
         else
-          _GroupReportSheet(
-            tenant: appState.activeTenant,
+          ..._buildMemberReportBody(
+            context,
+            appState: appState,
             report: report,
-            language: appState.language,
-            strings: strings,
+            farmerId: selectedFarmerId,
+            periodLabel: periodLabel,
+            isMr: isMr,
+            bagsWord: bagsWord,
+            scheme: scheme,
+            theme: theme,
           ),
       ],
     );
   }
 
-  Future<void> _shareReportPdf(
-    BuildContext context,
-    PeriodReportData report,
-  ) async {
-    final appState = context.read<AppState>();
-    final strings = appState.strings;
-    final ok = await PdfReportService.shareGroupReportPdf(
-      tenant: appState.activeTenant,
-      report: report,
-      language: appState.language,
-      strings: strings,
+  List<Widget> _buildAllReportsBody(
+    BuildContext context, {
+    required AppState appState,
+    required PeriodReportData report,
+    required bool isMr,
+    required String bagsWord,
+    required ColorScheme scheme,
+    required ThemeData theme,
+  }) {
+    final totalBags = report.memberRows.fold<double>(
+      0.0,
+      (s, r) => s + r.issueEntries.fold<double>(0.0, (a, e) => a + e.quantity),
     );
-    if (!ok && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(strings.whatsappUnavailableToast)),
-      );
-    }
-  }
-}
+    final settledRecords = appState.tenantSettlementRecords;
 
-class ReportPreviewScreen extends StatelessWidget {
-  const ReportPreviewScreen({super.key, required this.report});
-
-  final PeriodReportData report;
-
-  @override
-  Widget build(BuildContext context) {
-    final appState = context.watch<AppState>();
-    final strings = appState.strings;
-    final tenant = appState.activeTenant;
-    final reportText = ShareService.buildPeriodReportText(
-      tenant: tenant,
-      report: report,
-      language: appState.language,
-      strings: strings,
-    );
-
-    Future<void> handlePrint() async {
-      final printed = await PdfReportService.printGroupReport(
-        tenant: tenant,
-        report: report,
-        language: appState.language,
-        strings: strings,
-      );
-      if (!printed) {
-        final browserPrinted = triggerBrowserPrint();
-        if (!browserPrinted) {
-          await Clipboard.setData(ClipboardData(text: reportText));
-          if (context.mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(strings.reportCopiedToast)),
-            );
-          }
-        }
-      }
-    }
-
-    Future<void> handleSharePdf() async {
-      final ok = await PdfReportService.shareGroupReportPdf(
-        tenant: tenant,
-        report: report,
-        language: appState.language,
-        strings: strings,
-      );
-      if (!ok && context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(strings.whatsappUnavailableToast)),
-        );
-      }
-    }
-
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(strings.reportPreviewTitle),
-        actions: [
-          IconButton(
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: reportText));
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text(strings.reportCopiedToast)),
-                );
-              }
-            },
-            tooltip: strings.copyReportBtn,
-            icon: const Icon(Icons.copy_rounded),
-          ),
-          IconButton(
-            onPressed: handlePrint,
-            tooltip: strings.printReportBtn,
-            icon: const Icon(Icons.print_rounded),
-          ),
-          IconButton(
-            onPressed: handleSharePdf,
-            tooltip: strings.sharePdfWhatsAppBtn,
-            icon: const Icon(Icons.picture_as_pdf_rounded),
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          _GroupReportSheet(
-            tenant: tenant,
-            report: report,
-            language: appState.language,
-            strings: strings,
-          ),
-          const SizedBox(height: 12),
-          Row(
+    return [
+      // Simple Summary Dashboard
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
             children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: handlePrint,
-                  icon: const Icon(Icons.print_rounded, size: 18),
-                  label: Text(strings.printReportBtn),
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: _ReportMetric(
+                      label: isMr ? 'एकूण बॅग' : 'Total Bags',
+                      value: '${AppFormatters.formatQty(totalBags)} $bagsWord',
+                      color: scheme.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _ReportMetric(
+                      label: isMr ? 'एकूण जमा' : 'Total Paid',
+                      value: AppFormatters.formatInr(report.totalPaymentsAmount),
+                      color: scheme.secondary,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: handleSharePdf,
-                  icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
-                  label: Text(strings.sharePdfWhatsAppBtn),
-                ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: _ReportMetric(
+                      label: isMr ? 'एकूण खाद्य रक्कम' : 'Feed Amount',
+                      value: AppFormatters.formatInr(report.totalFeedAmount),
+                      color: scheme.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _ReportMetric(
+                      label: isMr ? 'बाकी रक्कम' : 'Remaining',
+                      value: AppFormatters.formatInr(report.totalPendingBalance),
+                      color: report.totalPendingBalance > 0.01
+                          ? scheme.error
+                          : scheme.secondary,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
+        ),
+      ),
+      const SizedBox(height: 10),
+      Row(
+        children: [
+          Expanded(
+            child: OutlinedButton.icon(
+              key: const Key('reports_all_print_btn'),
+              onPressed: () => PdfReportService.printGroupReport(
+                tenant: appState.activeTenant,
+                report: report,
+                language: appState.language,
+                strings: appState.strings,
+                layout: ReportPrintLayout.a4Portrait,
+              ),
+              icon: const Icon(Icons.print_rounded, size: 18),
+              label: Text(isMr ? 'प्रिंट (A4)' : 'Print A4'),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: FilledButton.icon(
+              key: const Key('reports_all_share_pdf_btn'),
+              onPressed: () => PdfReportService.shareGroupReportPdf(
+                tenant: appState.activeTenant,
+                report: report,
+                language: appState.language,
+                strings: appState.strings,
+              ),
+              icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
+              label: Text(isMr ? 'PDF शेअर करा' : 'Share PDF'),
+            ),
+          ),
         ],
       ),
-    );
+      const SizedBox(height: 16),
+      SectionHeader(
+        title: isMr
+            ? 'सभासद यादी (${report.memberRows.length})'
+            : 'Members (${report.memberRows.length})',
+      ),
+      const SizedBox(height: 8),
+      if (report.memberRows.isEmpty)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Center(
+              child: Text(
+                isMr ? 'कोणतीही नोंद उपलब्ध नाही.' : 'No entries found.',
+                style: TextStyle(color: scheme.onSurfaceVariant),
+              ),
+            ),
+          ),
+        )
+      else
+        for (final row in report.memberRows) ...[
+          Builder(
+            builder: (_) {
+              final memberBags = row.issueEntries.fold<double>(
+                0.0,
+                (s, e) => s + e.quantity,
+              );
+              final name = isMr ? row.farmer.marathiName : row.farmer.name;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Card(
+                  margin: EdgeInsets.zero,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${row.farmer.cattleGroupCode} • $name',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                '${isMr ? 'बॅग' : 'Bags'}: ${AppFormatters.formatQty(memberBags)} • ${isMr ? 'जमा' : 'Paid'}: ${AppFormatters.formatInr(row.paymentsAmount)}',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              isMr ? 'बाकी' : 'Remaining',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                            Text(
+                              AppFormatters.formatInr(row.pendingBalance),
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color: row.pendingBalance > 0.01
+                                    ? scheme.error
+                                    : scheme.secondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+
+      const SizedBox(height: 18),
+      SectionHeader(
+        title: isMr ? 'पूर्वीचे सेटल केलेले अहवाल' : 'Previous Settled Reports',
+      ),
+      const SizedBox(height: 8),
+      if (settledRecords.isEmpty)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Center(
+              child: Text(
+                isMr
+                    ? 'अजून कोणताही मस्टर अहवाल जतन केलेला नाही.'
+                    : 'No settled muster reports saved yet.',
+                style: TextStyle(color: scheme.onSurfaceVariant),
+              ),
+            ),
+          ),
+        )
+      else
+        for (final rec in settledRecords) ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Card(
+              key: Key('previous_report_${rec.id}'),
+              margin: EdgeInsets.zero,
+              clipBehavior: Clip.antiAlias,
+              child: ListTile(
+                onTap: () => showMusterSettlementPreviewDialog(
+                  context,
+                  previewRecord: rec,
+                  readOnlySavedReport: true,
+                ),
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: scheme.secondaryContainer,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    Icons.verified_rounded,
+                    color: scheme.secondary,
+                    size: 18,
+                  ),
+                ),
+                title: Text(
+                  rec.periodLabel,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  '${DateFormat('dd MMM yyyy, hh:mm a').format(rec.settledAt.toLocal())}\n${isMr ? 'कपात' : 'Cut'}: ${AppFormatters.formatQty(rec.totalCutBags)} $bagsWord (${AppFormatters.formatInr(rec.totalCutAmount)}) • ${isMr ? 'बाकी' : 'Pend'}: ${AppFormatters.formatInr(rec.totalPendingAmount)}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+              ),
+            ),
+          ),
+        ],
+    ];
   }
-}
 
-class _GroupReportSheet extends StatelessWidget {
-  const _GroupReportSheet({
-    required this.tenant,
-    required this.report,
-    required this.language,
-    required this.strings,
-  });
+  List<Widget> _buildMemberReportBody(
+    BuildContext context, {
+    required AppState appState,
+    required PeriodReportData report,
+    required String? farmerId,
+    required String periodLabel,
+    required bool isMr,
+    required String bagsWord,
+    required ColorScheme scheme,
+    required ThemeData theme,
+  }) {
+    if (farmerId == null) {
+      return [
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(22),
+            child: Center(
+              child: Text(
+                isMr ? 'कृपया आधी सभासद जोडा.' : 'Add a member first.',
+                style: TextStyle(color: scheme.onSurfaceVariant),
+              ),
+            ),
+          ),
+        ),
+      ];
+    }
 
-  final DairyTenant? tenant;
-  final PeriodReportData report;
-  final AppLanguage language;
-  final AppStrings strings;
+    final row = report.memberRows
+        .where((r) => r.farmer.id == farmerId)
+        .firstOrNull;
+    if (row == null) return const [];
 
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final dairyName = tenant == null
-        ? strings.appTitle
-        : (language == AppLanguage.marathi ? tenant!.marathiName : tenant!.name);
-    final locationText = tenant != null && tenant!.location.isNotEmpty
-        ? '${tenant!.location} • ${strings.reportHeaderSubtitle}'
-        : strings.reportHeaderSubtitle;
+    final entries = row.issueEntries;
+    final totalBags = entries.fold<double>(0.0, (s, e) => s + e.quantity);
+    final settledBags = entries.fold<double>(0.0, (s, e) => s + e.settledQty);
+    final pendingBags = (totalBags - settledBags).clamp(0.0, totalBags);
 
-    final totalMembers = report.memberRows.length;
-    final isMilkBillOnly = tenant?.paymentCollectionMode ==
-        DairyPaymentCollectionMode.milkBillDeduction;
-    final paidMembers =
-        report.memberRows.where((r) => r.pendingBalance <= 0).length;
-    final pendingMembers = totalMembers - paidMembers;
-    final totalBags = report.memberRows.fold<double>(
-      0.0,
-      (sum, row) =>
-          sum + row.issueEntries.fold<double>(0.0, (s, e) => s + e.quantity),
-    );
-
-    final periodTypeHeading = switch (report.periodType) {
-      ReportPeriodType.muster => strings.reportTypeMuster.toUpperCase(),
-      ReportPeriodType.month => strings.reportTypeMonth.toUpperCase(),
-      ReportPeriodType.year => strings.reportTypeYear.toUpperCase(),
-    };
-
-    const greenFg = Color(0xFF1B5E20);
-    const greenBg = Color(0xFFE8F5E9);
-    const redFg = Color(0xFFB71C1C);
-    const redBg = Color(0xFFFFEBEE);
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Top branded header matching reference format
-            Column(
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+    return [
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: _ReportMetric(
+                      label: isMr ? 'एकूण बॅग' : 'Total Bags',
+                      value: '${AppFormatters.formatQty(totalBags)} $bagsWord',
+                      color: scheme.primary,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: _ReportMetric(
+                      label: isMr ? 'सेटल बॅग' : 'Settled',
+                      value: '${AppFormatters.formatQty(settledBags)} $bagsWord',
+                      color: scheme.secondary,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: _ReportMetric(
+                      label: isMr ? 'बाकी बॅग' : 'Pending',
+                      value: '${AppFormatters.formatQty(pendingBags)} $bagsWord',
+                      color: pendingBags > 0.01
+                          ? scheme.error
+                          : scheme.secondary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: _ReportMetric(
+                      label: isMr ? 'जमा रक्कम' : 'Total Paid',
+                      value: AppFormatters.formatInr(row.paymentsAmount),
+                      color: scheme.secondary,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _ReportMetric(
+                      label: isMr ? 'बाकी रक्कम' : 'Remaining',
+                      value: AppFormatters.formatInr(row.pendingBalance),
+                      color: row.pendingBalance > 0.01
+                          ? scheme.error
+                          : scheme.secondary,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: 10),
+      Row(
+        children: [
+          Expanded(
+            child: OutlinedButton.icon(
+              key: const Key('reports_member_print_btn'),
+              onPressed: () => PdfReportService.printMemberReportPdf(
+                tenant: appState.activeTenant,
+                farmer: row.farmer,
+                periodLabel: periodLabel,
+                entries: entries,
+                totalPaid: row.paymentsAmount,
+                remainingBalance: row.pendingBalance,
+              ),
+              icon: const Icon(Icons.print_rounded, size: 18),
+              label: Text(isMr ? 'प्रिंट (A4)' : 'Print A4'),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: FilledButton.icon(
+              key: const Key('reports_member_share_pdf_btn'),
+              onPressed: () => PdfReportService.shareMemberReportPdf(
+                tenant: appState.activeTenant,
+                farmer: row.farmer,
+                periodLabel: periodLabel,
+                entries: entries,
+                totalPaid: row.paymentsAmount,
+                remainingBalance: row.pendingBalance,
+              ),
+              icon: const Icon(Icons.picture_as_pdf_rounded, size: 18),
+              label: Text(isMr ? 'PDF शेअर करा' : 'Share PDF'),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 16),
+      SectionHeader(
+        title: isMr
+            ? 'बॅग इतिहास (${entries.length})'
+            : 'Bag History (${entries.length})',
+      ),
+      const SizedBox(height: 8),
+      if (entries.isEmpty)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Center(
+              child: Text(
+                isMr ? 'या कालावधीत बॅग घेतलेल्या नाहीत.' : 'No bags taken in this period.',
+                style: TextStyle(color: scheme.onSurfaceVariant),
+              ),
+            ),
+          ),
+        )
+      else
+        for (final entry in entries) ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Card(
+              margin: EdgeInsets.zero,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: scheme.primary,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Icon(
-                        Icons.currency_rupee_rounded,
-                        color: scheme.onPrimary,
-                        size: 16,
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            isMr ? entry.feedNameMr : entry.feedNameEn,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            '${AppFormatters.formatDate(entry.issuedDate, appState.language)} • ${AppFormatters.formatQty(entry.quantity)} $bagsWord × ${AppFormatters.formatInr(entry.unitPrice)}',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        dairyName,
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                              color: scheme.primary,
-                              fontWeight: FontWeight.bold,
-                            ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  locationText,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                ),
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: scheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Text(
-                    '$periodTypeHeading — ${report.periodLabel}',
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                          color: scheme.onPrimaryContainer,
-                          fontWeight: FontWeight.bold,
-                        ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Divider(height: 1, thickness: 1.5, color: scheme.primary),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Text(
-              '${strings.financialPerformanceSummaryTitle} (${report.periodLabel})',
-              style: Theme.of(context)
-                  .textTheme
-                  .titleSmall
-                  ?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 10),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final isWide = constraints.maxWidth >= 600;
-                final cards = [
-                  _ReportKpiBox(
-                    title: strings.colOpeningCf,
-                    value: AppFormatters.formatInr(report.totalOpeningBalance),
-                    valueColor: scheme.primary,
-                  ),
-                  _ReportKpiBox(
-                    title: strings.totalFeedIssued.toUpperCase(),
-                    value: AppFormatters.formatInr(report.totalFeedAmount),
-                    subtitle:
-                        '${strings.totalBagsLabel}: ${AppFormatters.formatQty(totalBags)}',
-                    valueColor: scheme.onSurface,
-                  ),
-                  if (!isMilkBillOnly)
-                    _ReportKpiBox(
-                      title: strings.paymentsReceived.toUpperCase(),
-                      value: AppFormatters.formatInr(report.totalPaymentsAmount),
-                      valueColor: greenFg,
-                    ),
-                  _ReportKpiBox(
-                    title: strings.colPendingCf,
-                    value: AppFormatters.formatInr(report.totalPendingBalance),
-                    valueColor:
-                        report.totalPendingBalance > 0 ? redFg : greenFg,
-                    background:
-                        report.totalPendingBalance > 0 ? redBg : greenBg,
-                  ),
-                ];
-
-                if (isWide || cards.length == 3) {
-                  return Row(
-                    children: [
-                      for (var i = 0; i < cards.length; i++) ...[
-                        Expanded(child: cards[i]),
-                        if (i + 1 < cards.length) const SizedBox(width: 8),
-                      ],
-                    ],
-                  );
-                }
-                return Column(
-                  children: [
-                    Row(
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
-                        Expanded(child: cards[0]),
-                        const SizedBox(width: 8),
-                        Expanded(child: cards[1]),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(child: cards[2]),
-                        const SizedBox(width: 8),
-                        Expanded(child: cards[3]),
+                        Text(
+                          AppFormatters.formatInr(entry.totalCost),
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        StatusPill(
+                          text: entry.isFullySettled
+                              ? (isMr ? 'सेटल' : 'Settled')
+                              : (entry.isPartiallySettled
+                                  ? (isMr ? 'अंशतः' : 'Partial')
+                                  : (isMr ? 'बाकी' : 'Pending')),
+                          backgroundColor: entry.isFullySettled
+                              ? scheme.secondaryContainer
+                              : (entry.isPartiallySettled
+                                  ? scheme.primaryContainer
+                                  : scheme.errorContainer),
+                          foregroundColor: entry.isFullySettled
+                              ? scheme.onSecondaryContainer
+                              : (entry.isPartiallySettled
+                                  ? scheme.onPrimaryContainer
+                                  : scheme.onErrorContainer),
+                        ),
                       ],
                     ),
                   ],
-                );
-              },
-            ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: scheme.outlineVariant.withValues(alpha: 0.7),
                 ),
               ),
-              child: Wrap(
-                spacing: 16,
-                runSpacing: 4,
-                children: [
-                  Text(
-                    '${strings.navMembers}: $totalMembers',
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  if (!isMilkBillOnly) ...[
-                    Text(
-                      '${strings.paidMembersLabel}: $paidMembers',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: greenFg,
-                          ),
-                    ),
-                    Text(
-                      '${strings.pendingMembersLabel}: $pendingMembers',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: redFg,
-                          ),
-                    ),
-                  ],
-                ],
-              ),
             ),
-            const SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Expanded(
-                  child: Text(
-                    '${strings.feedRegisterTitle} (${report.periodLabel})',
-                    style: Theme.of(context)
-                        .textTheme
-                        .titleSmall
-                        ?.copyWith(fontWeight: FontWeight.bold),
-                  ),
-                ),
-                Text(
-                  '${strings.totalRecordsLabel}: $totalMembers',
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodySmall
-                      ?.copyWith(color: scheme.onSurfaceVariant),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: DataTable(
-                headingRowColor: WidgetStatePropertyAll(
-                  scheme.surfaceContainerLow,
-                ),
-                border: TableBorder.all(
-                  color: scheme.outlineVariant.withValues(alpha: 0.6),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                columnSpacing: 16,
-                horizontalMargin: 12,
-                columns: [
-                  DataColumn(label: Text(strings.colSrNo)),
-                  DataColumn(label: Text(strings.colMemberName)),
-                  DataColumn(label: Text(strings.colOpeningCf), numeric: true),
-                  DataColumn(label: Text(strings.colBagsQty), numeric: true),
-                  DataColumn(label: Text(strings.colFeedAmount), numeric: true),
-                  if (!isMilkBillOnly) ...[
-                    DataColumn(label: Text(strings.colPaidAmount), numeric: true),
-                    DataColumn(label: Text(strings.colPaymentDate)),
-                  ],
-                  DataColumn(label: Text(strings.colPendingCf), numeric: true),
-                  if (!isMilkBillOnly)
-                    DataColumn(label: Text(strings.colStatus)),
-                ],
-                rows: [
-                  ...report.memberRows.asMap().entries.map((entry) {
-                    final idx = entry.key + 1;
-                    final row = entry.value;
-                    final memberName = language == AppLanguage.marathi
-                        ? row.farmer.marathiName
-                        : row.farmer.name;
-                    final qty = row.issueEntries.fold<double>(
-                      0.0,
-                      (s, e) => s + e.quantity,
-                    );
-                    final lastPaymentDate = row.paymentRecords.isEmpty
-                        ? '-'
-                        : AppFormatters.formatDate(
-                            row.paymentRecords.first.paymentDate,
-                            language,
-                          );
-                    final isPaid = row.pendingBalance <= 0;
-
-                    return DataRow(
-                      cells: [
-                        DataCell(Text('$idx')),
-                        DataCell(
-                          Text(
-                            '$memberName (${row.farmer.cattleGroupCode})',
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                        DataCell(
-                          Text(AppFormatters.formatInr(row.openingBalance)),
-                        ),
-                        DataCell(
-                          Text(qty > 0 ? AppFormatters.formatQty(qty) : '-'),
-                        ),
-                        DataCell(
-                          Text(
-                            AppFormatters.formatInr(row.feedAmount),
-                            style: TextStyle(
-                              color: scheme.primary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        if (!isMilkBillOnly) ...[
-                          DataCell(
-                            Text(
-                              AppFormatters.formatInr(row.paymentsAmount),
-                              style: const TextStyle(
-                                color: greenFg,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          DataCell(Text(lastPaymentDate)),
-                        ],
-                        DataCell(
-                          Text(
-                            AppFormatters.formatInr(row.pendingBalance),
-                            style: TextStyle(
-                              color: isPaid ? greenFg : redFg,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                        ),
-                        if (!isMilkBillOnly)
-                          DataCell(
-                            StatusPill(
-                              text: isPaid
-                                  ? strings.statusPaidBadge
-                                  : strings.statusPendingBadge,
-                              backgroundColor: isPaid ? greenBg : redBg,
-                              foregroundColor: isPaid ? greenFg : redFg,
-                            ),
-                          ),
-                      ],
-                    );
-                  }),
-                  DataRow(
-                    color: WidgetStatePropertyAll(
-                      scheme.surfaceContainerHighest.withValues(alpha: 0.45),
-                    ),
-                    cells: [
-                      const DataCell(Text('')),
-                      DataCell(
-                        Text(
-                          '${strings.grandTotalLabel} ($totalMembers)',
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                      DataCell(
-                        Text(
-                          AppFormatters.formatInr(report.totalOpeningBalance),
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                      DataCell(
-                        Text(
-                          AppFormatters.formatQty(totalBags),
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                      DataCell(
-                        Text(
-                          AppFormatters.formatInr(report.totalFeedAmount),
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: scheme.primary,
-                          ),
-                        ),
-                      ),
-                      if (!isMilkBillOnly) ...[
-                        DataCell(
-                          Text(
-                            AppFormatters.formatInr(report.totalPaymentsAmount),
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              color: greenFg,
-                            ),
-                          ),
-                        ),
-                        const DataCell(Text('')),
-                      ],
-                      DataCell(
-                        Text(
-                          AppFormatters.formatInr(report.totalPendingBalance),
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            color: redFg,
-                          ),
-                        ),
-                      ),
-                      if (!isMilkBillOnly)
-                        DataCell(
-                        Text(
-                          '$paidMembers ${strings.paidMembersLabel}',
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+          ),
+        ],
+    ];
   }
 }
 
-class _ReportKpiBox extends StatelessWidget {
-  const _ReportKpiBox({
-    required this.title,
+class _ReportMetric extends StatelessWidget {
+  const _ReportMetric({
+    required this.label,
     required this.value,
-    required this.valueColor,
-    this.subtitle,
-    this.background,
+    required this.color,
   });
 
-  final String title;
+  final String label;
   final String value;
-  final String? subtitle;
-  final Color valueColor;
-  final Color? background;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: background ?? scheme.surface,
+        color: color.withValues(alpha: 0.08),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: scheme.outlineVariant.withValues(alpha: 0.7),
-        ),
+        border: Border.all(color: color.withValues(alpha: 0.2)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            title,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                  fontWeight: FontWeight.bold,
-                ),
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontWeight: FontWeight.w600,
+            ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 2),
           Text(
             value,
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  color: valueColor,
-                  fontWeight: FontWeight.bold,
-                ),
-          ),
-          if (subtitle != null) ...[
-            const SizedBox(height: 2),
-            Text(
-              subtitle!,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: color,
+              fontWeight: FontWeight.w800,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
-          ],
+          ),
         ],
       ),
     );
