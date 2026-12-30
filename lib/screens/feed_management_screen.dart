@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../widgets/action_dialogs.dart';
 import '../widgets/animated_ui.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/feed_stock_history_dialog.dart';
 
 class FeedManagementScreen extends StatefulWidget {
   const FeedManagementScreen({super.key});
@@ -40,6 +41,8 @@ class _FeedManagementScreenState extends State<FeedManagementScreen> {
 
     final allFeeds = appState.tenantFeeds;
     final lowStockCount = allFeeds.where((f) => f.isLowStock).length;
+    final stockHistoryCount = appState.tenantRestockEntries.length;
+    final isMr = appState.language == AppLanguage.marathi;
     final filteredFeeds = allFeeds.where((f) {
       if (activeCategoryId != null &&
           f.effectiveCategoryId != activeCategoryId) {
@@ -65,27 +68,27 @@ class _FeedManagementScreenState extends State<FeedManagementScreen> {
                 Row(
                   children: [
                     Expanded(
-                      child: MetricCard(
-                        title: strings.totalStockValue,
+                      child: _FeedTopStatCard(
+                        title: isMr ? 'साठा किंमत' : 'Stock Value',
                         value: AppFormatters.formatInr(
                           appState.totalStockValue,
                         ),
-                        animatedCurrencyValue: appState.totalStockValue,
-                        subtitle:
-                            '${allFeeds.length} ${strings.feedCatalogAndStock}',
+                        subtitle: isMr
+                            ? '${allFeeds.length} प्रकार'
+                            : '${allFeeds.length} items',
                         icon: Icons.inventory_2_rounded,
                         accentColor: scheme.primary,
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     Expanded(
-                      child: MetricCard(
+                      child: _FeedTopStatCard(
                         key: const Key('low_stock_alerts_card'),
-                        title: strings.lowStockAlerts,
+                        title: isMr ? 'कमी साठा' : 'Low Stock',
                         value: '$lowStockCount',
                         subtitle: lowStockCount == 0
-                            ? strings.manageStockAlertsTitle
-                            : strings.lowStockBadge,
+                            ? (isMr ? 'पुरेसा' : 'Healthy')
+                            : (isMr ? 'अलर्ट' : 'Alert'),
                         icon: lowStockCount == 0
                             ? Icons.notifications_active_outlined
                             : Icons.warning_amber_rounded,
@@ -94,6 +97,18 @@ class _FeedManagementScreenState extends State<FeedManagementScreen> {
                           isLowStock: lowStockCount > 0,
                         ).barFill,
                         onTap: () => showManageStockAlertsDialog(context),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _FeedTopStatCard(
+                        key: const Key('feed_all_stock_history_card'),
+                        title: isMr ? 'इतिहास' : 'History',
+                        value: '$stockHistoryCount',
+                        subtitle: isMr ? 'नोंदी पहा' : 'Restocks',
+                        icon: Icons.history_rounded,
+                        accentColor: scheme.tertiary,
+                        onTap: () => showAllFeedStockHistoryDialog(context),
                       ),
                     ),
                   ],
@@ -490,18 +505,40 @@ class _FeedManagementScreenState extends State<FeedManagementScreen> {
                       ),
                     ],
                     const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      child: OutlinedButton.icon(
-                        onPressed: () =>
-                            showRestockFeedDialog(context, feed),
-                        icon: const Icon(Icons.inventory_rounded, size: 16),
-                        label: Text(
-                          strings.restockAction,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                    Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: OutlinedButton.icon(
+                            key: Key('feed_restock_btn_${feed.id}'),
+                            onPressed: () =>
+                                showRestockFeedDialog(context, feed),
+                            icon: const Icon(Icons.inventory_rounded, size: 16),
+                            label: Text(
+                              strings.restockAction,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                         ),
-                      ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
+                          child: OutlinedButton.icon(
+                            key: Key('feed_history_btn_${feed.id}'),
+                            onPressed: () =>
+                                showFeedStockHistoryDialog(context, feed),
+                            icon: const Icon(Icons.history_rounded, size: 16),
+                            label: Text(
+                              appState.language == AppLanguage.marathi
+                                  ? 'इतिहास'
+                                  : 'History',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -522,6 +559,89 @@ class _FeedManagementScreenState extends State<FeedManagementScreen> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _FeedTopStatCard extends StatelessWidget {
+  const _FeedTopStatCard({
+    super.key,
+    required this.title,
+    required this.value,
+    required this.subtitle,
+    required this.icon,
+    required this.accentColor,
+    this.onTap,
+  });
+
+  final String title;
+  final String value;
+  final String subtitle;
+  final IconData icon;
+  final Color accentColor;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final body = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 2),
+              Icon(icon, size: 15, color: accentColor),
+            ],
+          ),
+          const SizedBox(height: 6),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              maxLines: 1,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: accentColor,
+              fontWeight: FontWeight.w600,
+              fontSize: 10.5,
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return AnimatedPressScale(
+      child: Card(
+        margin: EdgeInsets.zero,
+        clipBehavior: Clip.antiAlias,
+        child: onTap != null ? InkWell(onTap: onTap, child: body) : body,
+      ),
     );
   }
 }

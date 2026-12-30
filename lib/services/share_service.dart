@@ -673,8 +673,11 @@ class ShareService {
       qtyLabel: strings.qtyShortLabel,
     );
 
+    final dairyCode = tenant?.dairyCode.trim() ?? '';
+    final dairyHeader =
+        '*$dairyName*${tenant != null && tenant.location.isNotEmpty ? ' (${tenant.location})' : ''}${dairyCode.isNotEmpty ? ' | ${language == AppLanguage.marathi ? 'कोड' : 'Code'}: $dairyCode' : ''}';
     final buf = StringBuffer()
-      ..writeln('*$dairyName*${tenant != null && tenant.location.isNotEmpty ? ' (${tenant.location})' : ''}')
+      ..writeln(dairyHeader)
       ..writeln('━━━━━━━━━━━━━━━━━━━━')
       ..writeln('*${strings.whatsappReceiptTitle}*')
       ..writeln(AppFormatters.formatDate(entry.issuedDate, language))
@@ -766,8 +769,9 @@ class ShareService {
     final totalPaidAll =
         allPayments.fold<double>(0.0, (sum, p) => sum + p.amount);
 
+    final dairyCode = tenant?.dairyCode.trim() ?? '';
     final buf = StringBuffer()
-      ..writeln('*$dairyName*${tenant != null ? ' (${tenant.location})' : ''}')
+      ..writeln('*$dairyName*${tenant != null && tenant.location.isNotEmpty ? ' (${tenant.location})' : ''}${dairyCode.isNotEmpty ? ' | ${language == AppLanguage.marathi ? 'कोड' : 'Code'}: $dairyCode' : ''}')
       ..writeln('━━━━━━━━━━━━━━━━━━━━')
       ..writeln('*${strings.memberProfileTitle}*')
       ..writeln('$memberName (${member.cattleGroupCode})')
@@ -845,8 +849,9 @@ class ShareService {
       ReportPeriodType.customRange => strings.customDateRangeTitle,
     };
 
+    final dairyCode = tenant?.dairyCode.trim() ?? '';
     final buf = StringBuffer()
-      ..writeln('*$dairyName*${tenant != null ? ' (${tenant.location})' : ''}')
+      ..writeln('*$dairyName*${tenant != null && tenant.location.isNotEmpty ? ' (${tenant.location})' : ''}${dairyCode.isNotEmpty ? ' | ${language == AppLanguage.marathi ? 'कोड' : 'Code'}: $dairyCode' : ''}')
       ..writeln('${strings.reportsTitle} ($periodKind: ${report.periodLabel})')
       ..writeln('━━━━━━━━━━━━━━━━━━━━')
       ..writeln(

@@ -975,6 +975,7 @@ class _RestockFeedDialog extends StatefulWidget {
 class _RestockFeedDialogState extends State<_RestockFeedDialog> {
   final _qtyController = TextEditingController();
   final _rateController = TextEditingController();
+  final _noteController = TextEditingController();
   bool _submitted = false;
   String? _error;
 
@@ -982,6 +983,7 @@ class _RestockFeedDialogState extends State<_RestockFeedDialog> {
   void dispose() {
     _qtyController.dispose();
     _rateController.dispose();
+    _noteController.dispose();
     super.dispose();
   }
 
@@ -989,9 +991,8 @@ class _RestockFeedDialogState extends State<_RestockFeedDialog> {
   Widget build(BuildContext context) {
     final appState = context.watch<AppState>();
     final strings = appState.strings;
-    final feedName = appState.language == AppLanguage.marathi
-        ? widget.feedItem.nameMr
-        : widget.feedItem.nameEn;
+    final isMr = appState.language == AppLanguage.marathi;
+    final feedName = isMr ? widget.feedItem.nameMr : widget.feedItem.nameEn;
 
     return AlertDialog(
       title: Text('${strings.restockAction}: $feedName'),
@@ -1031,6 +1032,19 @@ class _RestockFeedDialogState extends State<_RestockFeedDialog> {
                 border: const OutlineInputBorder(),
               ),
             ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('restock_note_field'),
+              controller: _noteController,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(
+                labelText: isMr
+                    ? 'नोंद / पुरवठादार (ऐच्छिक)'
+                    : 'Note / Supplier (optional)',
+                hintText: isMr ? 'उदा. बिल नं. किंवा कंपनी नाव' : 'e.g. Bill no. or supplier',
+                border: const OutlineInputBorder(),
+              ),
+            ),
             if (widget.feedItem.stockQty > 0) ...[
               const SizedBox(height: 8),
               Text(
@@ -1059,6 +1073,7 @@ class _RestockFeedDialogState extends State<_RestockFeedDialog> {
           onPressed: () async {
             final qty = double.tryParse(_qtyController.text.trim()) ?? 0;
             final rate = double.tryParse(_rateController.text.trim());
+            final note = _noteController.text.trim();
             if (qty <= 0) {
               setState(() {
                 _submitted = true;
@@ -1068,7 +1083,8 @@ class _RestockFeedDialogState extends State<_RestockFeedDialog> {
             }
             final summary =
                 '${widget.feedItem.nameEn}\n+${AppFormatters.formatQty(qty)} (${strings.feedUnitDisplay(widget.feedItem.unit, widget.feedItem.unitWeightKg)})'
-                '${rate != null ? ' @ ${AppFormatters.formatInr(rate)}' : ''}';
+                '${rate != null ? ' @ ${AppFormatters.formatInr(rate)}' : ''}'
+                '${note.isNotEmpty ? '\n$note' : ''}';
             final confirmed = await _confirmDualStepAction(
               context,
               appState: appState,
@@ -1084,6 +1100,7 @@ class _RestockFeedDialogState extends State<_RestockFeedDialog> {
               feedItemId: widget.feedItem.id,
               quantityToAdd: qty,
               newUnitPrice: rate,
+              note: note,
             );
             if (ok) {
               Navigator.of(context).pop();
@@ -2066,6 +2083,7 @@ class _ManageStockAlertsDialog extends StatefulWidget {
 
 class _ManageStockAlertsDialogState extends State<_ManageStockAlertsDialog> {
   final Map<String, TextEditingController> _controllers = {};
+  bool _showAllFeeds = false;
   String? _error;
 
   @override
@@ -2077,6 +2095,7 @@ class _ManageStockAlertsDialogState extends State<_ManageStockAlertsDialog> {
         text: AppFormatters.formatQty(feed.lowStockThreshold),
       );
     }
+    _showAllFeeds = !feeds.any((f) => f.isLowStock);
   }
 
   @override
@@ -2093,17 +2112,31 @@ class _ManageStockAlertsDialogState extends State<_ManageStockAlertsDialog> {
     final strings = appState.strings;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final feeds = appState.tenantFeeds;
+    final isMr = appState.language == AppLanguage.marathi;
+    final feeds = List<FeedItem>.from(appState.tenantFeeds)
+      ..sort((a, b) {
+        final aLow = a.isLowStock ? 0 : 1;
+        final bLow = b.isLowStock ? 0 : 1;
+        if (aLow != bLow) return aLow.compareTo(bLow);
+        return a.stockFillRatio.compareTo(b.stockFillRatio);
+      });
+    final lowFeeds = feeds.where((f) => f.isLowStock).toList();
+    final visibleFeeds = _showAllFeeds ? feeds : lowFeeds;
+    final bagsWord = isMr ? 'बॅग' : 'Bags';
+    final headerColors = AppTheme.stockStatusColors(
+      scheme,
+      isLowStock: lowFeeds.isNotEmpty,
+    );
 
     return AlertDialog(
+      key: const Key('manage_stock_alerts_dialog'),
       title: Row(
         children: [
           Icon(
-            Icons.notifications_active_rounded,
-            color: AppTheme.stockStatusColors(
-              scheme,
-              isLowStock: false,
-            ).barFill,
+            lowFeeds.isNotEmpty
+                ? Icons.warning_amber_rounded
+                : Icons.notifications_active_rounded,
+            color: headerColors.barFill,
             size: 22,
           ),
           const SizedBox(width: 8),
@@ -2125,6 +2158,66 @@ class _ManageStockAlertsDialogState extends State<_ManageStockAlertsDialog> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (lowFeeds.isEmpty)
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        margin: const EdgeInsets.only(bottom: 10),
+                        decoration: BoxDecoration(
+                          color: scheme.secondaryContainer.withValues(alpha: 0.45),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.check_circle_rounded,
+                              size: 18,
+                              color: scheme.secondary,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                isMr
+                                    ? 'सध्या सर्व पशुखाद्य साठा पुरेसा आहे!'
+                                    : 'All feed stock levels are healthy!',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: scheme.onSecondaryContainer,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    SegmentedButton<bool>(
+                      key: const Key('stock_alerts_filter_switcher'),
+                      showSelectedIcon: false,
+                      segments: [
+                        ButtonSegment(
+                          value: false,
+                          label: Text(
+                            isMr
+                                ? 'कमी साठा (${lowFeeds.length})'
+                                : 'Low Stock (${lowFeeds.length})',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        ButtonSegment(
+                          value: true,
+                          label: Text(
+                            isMr
+                                ? 'सर्व साठा (${feeds.length})'
+                                : 'All Stock (${feeds.length})',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ],
+                      selected: {_showAllFeeds},
+                      onSelectionChanged: (sel) =>
+                          setState(() => _showAllFeeds = sel.first),
+                    ),
+                    const SizedBox(height: 8),
                     Text(
                       strings.stockAlertHelpText,
                       style: theme.textTheme.bodySmall?.copyWith(
@@ -2132,85 +2225,148 @@ class _ManageStockAlertsDialogState extends State<_ManageStockAlertsDialog> {
                       ),
                     ),
                     const SizedBox(height: 12),
-                    for (final feed in feeds) ...[
-                      Builder(
-                        builder: (context) {
-                          final controller = _controllers.putIfAbsent(
-                            feed.id,
-                            () => TextEditingController(
-                              text: AppFormatters.formatQty(
-                                feed.lowStockThreshold,
+                    if (visibleFeeds.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        child: Text(
+                          isMr
+                              ? 'सध्या कोणताही कमी साठा नाही.'
+                              : 'No low stock items right now.',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      )
+                    else
+                      for (final feed in visibleFeeds) ...[
+                        Builder(
+                          builder: (context) {
+                            final controller = _controllers.putIfAbsent(
+                              feed.id,
+                              () => TextEditingController(
+                                text: AppFormatters.formatQty(
+                                  feed.lowStockThreshold,
+                                ),
                               ),
-                            ),
-                          );
-                          final name = appState.language == AppLanguage.marathi
-                              ? feed.nameMr
-                              : feed.nameEn;
-                          final val = double.tryParse(controller.text.trim());
-                          final isLow = feed.stockQty <=
-                              ((val != null && val >= 0)
-                                  ? val
-                                  : feed.lowStockThreshold);
-                          final colors = AppTheme.stockStatusColors(
-                            scheme,
-                            isLowStock: isLow,
-                          );
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
+                            );
+                            final name = isMr ? feed.nameMr : feed.nameEn;
+                            final val = double.tryParse(controller.text.trim());
+                            final isLow = feed.stockQty <=
+                                ((val != null && val >= 0)
+                                    ? val
+                                    : feed.lowStockThreshold);
+                            final colors = AppTheme.stockStatusColors(
+                              scheme,
+                              isLowStock: isLow,
+                            );
+                            return Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: isLow
+                                    ? scheme.errorContainer.withValues(alpha: 0.22)
+                                    : scheme.surfaceContainerLow,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: isLow
+                                      ? colors.barFill.withValues(alpha: 0.5)
+                                      : scheme.outlineVariant.withValues(alpha: 0.7),
+                                ),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Row(
                                     children: [
-                                      Text(
-                                        name,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.bodyMedium
-                                            ?.copyWith(
-                                          fontWeight: FontWeight.w700,
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: theme.textTheme.bodyMedium
+                                                  ?.copyWith(
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                            Text(
+                                              '${strings.remainingStock}: ${AppFormatters.formatQty(feed.stockQty)} $bagsWord',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: theme.textTheme.labelSmall
+                                                  ?.copyWith(
+                                                color: colors.text,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
-                                      Text(
-                                        '${strings.remainingStock}: ${AppFormatters.formatQty(feed.stockQty)}',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.labelSmall
-                                            ?.copyWith(
-                                          color: colors.text,
-                                          fontWeight: FontWeight.w600,
+                                      const SizedBox(width: 8),
+                                      SizedBox(
+                                        width: 96,
+                                        child: TextField(
+                                          key: Key('manage_alert_field_${feed.id}'),
+                                          controller: controller,
+                                          keyboardType:
+                                              const TextInputType.numberWithOptions(
+                                            decimal: true,
+                                          ),
+                                          decoration: InputDecoration(
+                                            isDense: true,
+                                            labelText: strings.alertAtPrefix,
+                                            border: const OutlineInputBorder(),
+                                          ),
+                                          onChanged: (_) =>
+                                              setState(() => _error = null),
                                         ),
                                       ),
                                     ],
                                   ),
-                                ),
-                                const SizedBox(width: 10),
-                                SizedBox(
-                                  width: 104,
-                                  child: TextField(
-                                    key: Key('manage_alert_field_${feed.id}'),
-                                    controller: controller,
-                                    keyboardType:
-                                        const TextInputType.numberWithOptions(
-                                      decimal: true,
-                                    ),
-                                    decoration: InputDecoration(
-                                      isDense: true,
-                                      labelText: strings.alertAtPrefix,
-                                      border: const OutlineInputBorder(),
-                                    ),
-                                    onChanged: (_) =>
-                                        setState(() => _error = null),
+                                  const SizedBox(height: 6),
+                                  AnimatedProgressBar(
+                                    progress: feed.stockFillRatio,
+                                    fillColor: colors.barFill,
+                                    trackColor: scheme.surfaceContainerHighest,
+                                    height: 5,
                                   ),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                    ],
+                                  if (isLow) ...[
+                                    const SizedBox(height: 6),
+                                    Align(
+                                      alignment: Alignment.centerRight,
+                                      child: OutlinedButton.icon(
+                                        key: Key('low_alert_restock_btn_${feed.id}'),
+                                        style: OutlinedButton.styleFrom(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 4,
+                                          ),
+                                        ),
+                                        onPressed: () {
+                                          final rootCtx =
+                                              Navigator.of(context).context;
+                                          Navigator.of(context).pop();
+                                          showRestockFeedDialog(rootCtx, feed);
+                                        },
+                                        icon: const Icon(
+                                          Icons.add_box_rounded,
+                                          size: 14,
+                                        ),
+                                        label: Text(strings.restockAction),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                      ],
                     if (_error != null) ...[
                       const SizedBox(height: 6),
                       Text(

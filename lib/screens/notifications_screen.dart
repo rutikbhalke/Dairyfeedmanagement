@@ -18,7 +18,16 @@ class NotificationsScreen extends StatefulWidget {
 }
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
+  final _searchController = TextEditingController();
   AppNotificationType? _selectedFilter;
+  bool _showLogsTab = false;
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -26,18 +35,31 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     final isMr = appState.language == AppLanguage.marathi;
     final scheme = Theme.of(context).colorScheme;
     final theme = Theme.of(context);
-    final allItems = appState.tenantNotifications;
-    final unreadCount = allItems.where((n) => n.isUnread).length;
+    final notifItems = appState.tenantNotifications;
+    final logItems = appState.tenantActivityLogs;
+    final sourceItems = _showLogsTab ? logItems : notifItems;
+    final unreadCount = notifItems.where((n) => n.isUnread).length;
 
-    final filtered = _selectedFilter == null
-        ? allItems
-        : allItems.where((item) {
-            if (_selectedFilter == AppNotificationType.restock) {
-              return item.type == AppNotificationType.restock ||
-                  item.type == AppNotificationType.lowStock;
-            }
-            return item.type == _selectedFilter;
-          }).toList();
+    final filtered = sourceItems.where((item) {
+      if (_selectedFilter != null) {
+        if (_selectedFilter == AppNotificationType.restock) {
+          if (item.type != AppNotificationType.restock &&
+              item.type != AppNotificationType.lowStock) {
+            return false;
+          }
+        } else if (item.type != _selectedFilter) {
+          return false;
+        }
+      }
+      if (_showLogsTab && _query.isNotEmpty) {
+        final q = _query.toLowerCase();
+        return item.title.toLowerCase().contains(q) ||
+            item.subtitle.toLowerCase().contains(q) ||
+            item.badgeText.toLowerCase().contains(q) ||
+            item.amountText.toLowerCase().contains(q);
+      }
+      return true;
+    }).toList();
 
     final dateFmt = DateFormat('dd MMM yyyy • hh:mm a');
 
@@ -45,7 +67,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       appBar: AppBar(
         title: Text(isMr ? 'सूचना' : 'Notifications'),
         actions: [
-          if (unreadCount > 0)
+          if (!_showLogsTab && unreadCount > 0)
             TextButton.icon(
               key: const Key('notifications_mark_read_btn'),
               onPressed: () => appState.markAllNotificationsRead(),
@@ -57,6 +79,68 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       body: SafeArea(
         child: Column(
           children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+              child: SegmentedButton<bool>(
+                key: const Key('notifications_tab_switcher'),
+                showSelectedIcon: false,
+                segments: [
+                  ButtonSegment(
+                    value: false,
+                    icon: const Icon(Icons.notifications_outlined, size: 16),
+                    label: Text(
+                      isMr ? 'सूचना' : 'Notifications',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  ButtonSegment(
+                    value: true,
+                    icon: const Icon(Icons.receipt_long_outlined, size: 16),
+                    label: Text(
+                      isMr
+                          ? 'लॉग्स (${logItems.length})'
+                          : 'Logs (${logItems.length})',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+                selected: {_showLogsTab},
+                onSelectionChanged: (sel) => setState(() {
+                  _showLogsTab = sel.first;
+                  if (!_showLogsTab) {
+                    _query = '';
+                    _searchController.clear();
+                  }
+                }),
+              ),
+            ),
+            if (_showLogsTab)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: TextField(
+                  key: const Key('notifications_logs_search_field'),
+                  controller: _searchController,
+                  decoration: InputDecoration(
+                    hintText: isMr
+                        ? 'लॉग शोधा (नाव, फीड, टीप)...'
+                        : 'Search logs (name, feed, note)...',
+                    prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                    suffixIcon: _query.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear_rounded, size: 16),
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _query = '');
+                            },
+                          )
+                        : null,
+                    isDense: true,
+                  ),
+                  onChanged: (v) => setState(() => _query = v.trim()),
+                ),
+              ),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
@@ -64,7 +148,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                 children: [
                   _FilterChipBtn(
                     key: const Key('notif_filter_all'),
-                    label: isMr ? 'सर्व (${allItems.length})' : 'All (${allItems.length})',
+                    label: isMr
+                        ? 'सर्व (${sourceItems.length})'
+                        : 'All (${sourceItems.length})',
                     selected: _selectedFilter == null,
                     onTap: () => setState(() => _selectedFilter = null),
                   ),

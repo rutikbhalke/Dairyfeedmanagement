@@ -416,10 +416,11 @@ void main() {
         );
         expect(find.text('Recent Feed Ledger'), findsOneWidget);
 
-        // 2. Feed Stock: 12 items, low stock summary = 3, search works, FIFO badge renders
+        // 2. Feed Stock: 12 items, low stock summary = 3, history card present, search works, FIFO badge renders
         await tester.tap(find.text('Feed Stock'));
         await tester.pumpAndSettle();
-        expect(find.text('Low Stock Alerts'), findsOneWidget);
+        expect(find.text('Low Stock'), findsOneWidget);
+        expect(find.byKey(const Key('feed_all_stock_history_card')), findsOneWidget);
         expect(find.text('3'), findsWidgets);
         await tester.enterText(
           find.byKey(const Key('feed_search_field')),

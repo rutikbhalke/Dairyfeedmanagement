@@ -243,6 +243,7 @@ class DairyTenant {
     required this.marathiName,
     required this.location,
     required this.phone,
+    this.dairyCode = '',
     this.ownerName = '',
     this.musterFrequency = MusterFrequency.days15,
     this.cuttingMode = MusterCuttingMode.bagWise,
@@ -272,6 +273,7 @@ class DairyTenant {
   final String marathiName;
   final String location;
   final String phone;
+  final String dairyCode;
   final String ownerName;
   final MusterFrequency musterFrequency;
   final MusterCuttingMode cuttingMode;
@@ -314,6 +316,7 @@ class DairyTenant {
     String? marathiName,
     String? location,
     String? phone,
+    String? dairyCode,
     String? ownerName,
     MusterFrequency? musterFrequency,
     MusterCuttingMode? cuttingMode,
@@ -343,6 +346,7 @@ class DairyTenant {
       marathiName: marathiName ?? this.marathiName,
       location: location ?? this.location,
       phone: phone ?? this.phone,
+      dairyCode: dairyCode ?? this.dairyCode,
       ownerName: ownerName ?? this.ownerName,
       musterFrequency: musterFrequency ?? this.musterFrequency,
       cuttingMode: cuttingMode ?? this.cuttingMode,
@@ -377,6 +381,7 @@ class DairyTenant {
       'marathiName': marathiName,
       'location': location,
       'phone': phone,
+      if (dairyCode.isNotEmpty) 'dairyCode': dairyCode,
       'ownerName': ownerName,
       'musterFrequency': musterFrequency.name,
       'cuttingMode': cuttingMode.name,
@@ -435,6 +440,7 @@ class DairyTenant {
       marathiName: (map['marathiName'] ?? '') as String,
       location: (map['location'] ?? '') as String,
       phone: (map['phone'] ?? '') as String,
+      dairyCode: ((map['dairyCode'] ?? '') as String).trim(),
       ownerName: (map['ownerName'] ?? '') as String,
       musterFrequency: parseModelEnum(
         MusterFrequency.values,

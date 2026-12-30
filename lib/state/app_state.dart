@@ -232,6 +232,30 @@ class AppState extends ChangeNotifier {
     return _cachedTenantFeeds;
   }
 
+  List<StockRestockEntry> get tenantRestockEntries {
+    final entries = _snapshot.restockEntries
+        .where((r) => r.tenantId == _activeTenantId)
+        .toList()
+      ..sort((a, b) {
+        final cmp = b.restockDate.compareTo(a.restockDate);
+        return cmp != 0 ? cmp : b.id.compareTo(a.id);
+      });
+    return entries;
+  }
+
+  List<StockRestockEntry> restockEntriesForFeed(String feedItemId) {
+    final entries = _snapshot.restockEntries
+        .where(
+          (r) => r.tenantId == _activeTenantId && r.feedItemId == feedItemId,
+        )
+        .toList()
+      ..sort((a, b) {
+        final cmp = b.restockDate.compareTo(a.restockDate);
+        return cmp != 0 ? cmp : b.id.compareTo(a.id);
+      });
+    return entries;
+  }
+
   double get totalStockValue =>
       tenantFeeds.fold(0.0, (sum, item) => sum + item.stockValue);
 
@@ -1403,9 +1427,12 @@ class AppState extends ChangeNotifier {
       );
     }
 
-    // 5. Stock restocks
+    // 5. Stock restocks (skip initial "Opening stock" entries so new catalog
+    //    items do not spam the notification bell; they remain visible in each
+    //    feed's Stock History dialog).
     for (final r
         in _snapshot.restockEntries.where((r) => r.tenantId == tenantId)) {
+      if (r.note.trim().toLowerCase() == 'opening stock') continue;
       final feed = feedsById[r.feedItemId];
       final feedName = feed == null
           ? (isMr ? 'पशुखाद्य' : 'Feed')
@@ -1444,6 +1471,85 @@ class AppState extends ChangeNotifier {
 
   int get unreadNotificationCount =>
       tenantNotifications.where((n) => n.isUnread).length;
+
+  /// Complete chronological activity log for the active dairy, including
+  /// Opening stock entries, restocks (with rate, total & note), feed issues,
+  /// payments, muster settlements, and backup timestamps.
+  List<AppNotificationItem> get tenantActivityLogs {
+    final tenantId = _activeTenantId;
+    if (tenantId.isEmpty) return const [];
+    final isMr = _language == AppLanguage.marathi;
+    final bagsWord = isMr ? 'बॅग' : 'Bags';
+    final feedsById = {for (final f in tenantFeeds) f.id: f};
+
+    // Start from regular activity notifications (excluding pinned active low-stock duplicates).
+    final logs = tenantNotifications
+        .where((n) => n.type != AppNotificationType.lowStock)
+        .toList();
+
+    // Add initial Opening stock logs (kept out of unread bell notifications).
+    for (final r
+        in _snapshot.restockEntries.where((r) => r.tenantId == tenantId)) {
+      final isOpening = r.note.trim().toLowerCase() == 'opening stock';
+      if (!isOpening) continue;
+      final feed = feedsById[r.feedItemId];
+      final feedName = feed == null
+          ? (isMr ? 'पशुखाद्य' : 'Feed')
+          : (isMr ? feed.nameMr : feed.nameEn);
+      final qtyStr = AppFormatters.formatQty(r.quantityAdded);
+      final rate = r.unitPrice > 0 ? r.unitPrice : (feed?.unitPrice ?? 0);
+      final totalStr =
+          rate > 0 ? AppFormatters.formatInr(r.quantityAdded * rate) : '';
+      logs.add(
+        AppNotificationItem(
+          id: 'open_${r.id}',
+          type: AppNotificationType.restock,
+          title: isMr ? 'सुरुवातीचा साठा: $feedName' : 'Opening stock: $feedName',
+          subtitle:
+              '+$qtyStr $bagsWord${rate > 0 ? ' @ ${AppFormatters.formatInr(rate)}' : ''}',
+          timestamp: r.restockDate,
+          amountText: totalStr,
+          badgeText: isMr ? 'सुरुवात' : 'Opening',
+          isUnread: false,
+        ),
+      );
+    }
+
+    // Add latest local / Google Drive backup timestamps if recorded.
+    final lastLocal = _backupMetadata.lastLocalBackupAt;
+    if (lastLocal != null) {
+      logs.add(
+        AppNotificationItem(
+          id: 'bk_local_${lastLocal.millisecondsSinceEpoch}',
+          type: AppNotificationType.settlement,
+          title: isMr ? 'लोकल बॅकअप तयार केला' : 'Local backup created',
+          subtitle: isMr ? 'डेटा JSON बॅकअप सेव्ह झाला' : 'UTF-8 JSON backup saved',
+          timestamp: lastLocal,
+          badgeText: isMr ? 'बॅकअप' : 'Backup',
+          isUnread: false,
+        ),
+      );
+    }
+    final lastDrive = _backupMetadata.lastDriveBackupAt;
+    if (lastDrive != null) {
+      logs.add(
+        AppNotificationItem(
+          id: 'bk_drive_${lastDrive.millisecondsSinceEpoch}',
+          type: AppNotificationType.settlement,
+          title: isMr ? 'Google Drive बॅकअप पूर्ण' : 'Google Drive backup saved',
+          subtitle: (_backupMetadata.connectedEmail ?? '').isNotEmpty
+              ? _backupMetadata.connectedEmail!
+              : (isMr ? 'DairyBook Backups फोल्डर' : 'DairyBook Backups folder'),
+          timestamp: lastDrive,
+          badgeText: isMr ? 'ड्राइव्ह' : 'Drive',
+          isUnread: false,
+        ),
+      );
+    }
+
+    logs.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    return logs;
+  }
 
   Future<void> markAllNotificationsRead() async {
     final tenantId = _activeTenantId;
@@ -1955,6 +2061,7 @@ class AppState extends ChangeNotifier {
     String? dairyNameEn,
     String? dairyNameMr,
     String? location,
+    String? dairyCode,
     required String ownerOrManagerName,
     required String contactNo,
     required MusterFrequency musterFrequency,
@@ -1975,6 +2082,7 @@ class AppState extends ChangeNotifier {
         dairyNameEn: dairyNameEn,
         dairyNameMr: dairyNameMr,
         location: location,
+        dairyCode: dairyCode,
         ownerOrManagerName: ownerOrManagerName,
         contactNo: contactNo,
         musterFrequency: musterFrequency,

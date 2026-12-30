@@ -48,9 +48,23 @@ class _MusterBillingScreenState extends State<MusterBillingScreen> {
 
   double _round2(double v) => (v * 100).roundToDouble() / 100;
 
-  String _formatEditable(double v) {
+  String _formatEditable(double v, {bool isMoney = false}) {
     if ((v - v.roundToDouble()).abs() < 0.005) return '${v.round()}';
-    return v.toStringAsFixed(1);
+    return isMoney ? v.toStringAsFixed(2) : v.toStringAsFixed(1);
+  }
+
+  /// Sums valid explicit per-issue cuts against currently unsettled [entries],
+  /// ignoring any stale issue IDs already settled elsewhere.
+  double _qtyForExplicitCuts(
+    List<FeedIssueEntry> entries,
+    Map<String, double> issueCuts,
+  ) {
+    var qty = 0.0;
+    for (final e in entries) {
+      final sel = (issueCuts[e.id] ?? 0.0).clamp(0.0, e.remainingUnsettledQty);
+      if (sel > 0.001) qty += sel;
+    }
+    return _round2(qty);
   }
 
   /// Builds an oldest-first (FIFO) per-issue cut map covering [bagsToCut],
@@ -214,7 +228,10 @@ class _MusterBillingScreenState extends State<MusterBillingScreen> {
       _cutValueByFarmer[m.farmer.id] = def;
       _inputControllers
           .putIfAbsent(m.farmer.id, () => TextEditingController())
-          .text = _formatEditable(def);
+          .text = _formatEditable(
+        def,
+        isMoney: cuttingMode == MusterCuttingMode.moneyWise,
+      );
     }
   }
 
@@ -357,7 +374,7 @@ class _MusterBillingScreenState extends State<MusterBillingScreen> {
       double cutBags;
       double cutAmt;
       if (explicitCuts != null) {
-        cutBags = explicitCuts.values.fold<double>(0.0, (s, v) => s + v);
+        cutBags = _qtyForExplicitCuts(m.unsettledEntries, explicitCuts);
         cutAmt = _costForExplicitCuts(m.unsettledEntries, explicitCuts);
       } else if (isBagWise) {
         cutBags = rawVal.clamp(0.0, m.totalBags);
@@ -377,8 +394,14 @@ class _MusterBillingScreenState extends State<MusterBillingScreen> {
       grandPendingAmt += pendAmt;
       if (cutBags > 0.001 || cutAmt > 0.01) membersWithCut++;
 
-      final resolvedIssueCuts = explicitCuts ??
-          (m.isPendingFallback && (cutBags > 0.001 || cutAmt > 0.01)
+      final resolvedIssueCuts = explicitCuts != null
+          ? <String, double>{
+              for (final e in m.unsettledEntries)
+                if ((explicitCuts[e.id] ?? 0.0) > 0.001)
+                  e.id: (explicitCuts[e.id] ?? 0.0)
+                      .clamp(0.0, e.remainingUnsettledQty),
+            }
+          : ((cutBags > 0.001 || cutAmt > 0.01)
               ? (isBagWise
                   ? _fifoIssueCuts(m.unsettledEntries, cutBags)
                   : _fifoMoneyIssueCuts(m.unsettledEntries, cutAmt))
@@ -658,7 +681,7 @@ class _MusterBillingScreenState extends State<MusterBillingScreen> {
                                 isBagWise ? m.totalBags : m.totalAmount;
                             _cutValueByFarmer[m.farmer.id] = maxVal;
                             _inputControllers[m.farmer.id]?.text =
-                                _formatEditable(maxVal);
+                                _formatEditable(maxVal, isMoney: !isBagWise);
                           }
                         });
                       },
@@ -710,7 +733,7 @@ class _MusterBillingScreenState extends State<MusterBillingScreen> {
                       final currentVal =
                           (_cutValueByFarmer[id] ?? 0.0).clamp(0.0, maxVal);
                       final cutBags = explicitCuts != null
-                          ? explicitCuts.values.fold<double>(0.0, (s, v) => s + v)
+                          ? _qtyForExplicitCuts(m.unsettledEntries, explicitCuts)
                           : (isBagWise
                               ? currentVal
                               : _bagsForCutMoney(m.unsettledEntries, currentVal));
@@ -727,7 +750,7 @@ class _MusterBillingScreenState extends State<MusterBillingScreen> {
                       final ctrl = _inputControllers.putIfAbsent(
                         id,
                         () => TextEditingController(
-                          text: _formatEditable(currentVal),
+                          text: _formatEditable(currentVal, isMoney: !isBagWise),
                         ),
                       );
 
@@ -750,7 +773,10 @@ class _MusterBillingScreenState extends State<MusterBillingScreen> {
                           _selectedIssueCutsByFarmer[id] = chosen;
                           final displayVal = isBagWise ? newCutBags : newCutAmt;
                           _cutValueByFarmer[id] = displayVal;
-                          ctrl.text = _formatEditable(displayVal);
+                          ctrl.text = _formatEditable(
+                            displayVal,
+                            isMoney: !isBagWise,
+                          );
                         });
                       }
 
@@ -947,6 +973,7 @@ class _MusterBillingScreenState extends State<MusterBillingScreen> {
                                               if (parsed > m.totalAmount) {
                                                 ctrl.text = _formatEditable(
                                                   m.totalAmount,
+                                                  isMoney: true,
                                                 );
                                                 ctrl.selection =
                                                     TextSelection.collapsed(

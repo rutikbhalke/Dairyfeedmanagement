@@ -231,6 +231,7 @@ abstract class DairyRepository {
     String? dairyNameEn,
     String? dairyNameMr,
     String? location,
+    String? dairyCode,
     required String ownerOrManagerName,
     required String contactNo,
     required MusterFrequency musterFrequency,

@@ -103,11 +103,11 @@ class _MusterSettlementPreviewDialogState
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
-                          '${record.periodLabel} • $modeText • ${DateFormat('dd MMM yyyy').format(record.settledAt.toLocal())}',
+                          '${(appState.activeTenant?.dairyCode.trim().isNotEmpty ?? false) ? '${isMr ? 'कोड' : 'Code'}: ${appState.activeTenant!.dairyCode.trim()} • ' : ''}${record.periodLabel} • $modeText • ${DateFormat('dd MMM yyyy').format(record.settledAt.toLocal())}',
                           style: theme.textTheme.labelSmall?.copyWith(
                             color: scheme.onSurfaceVariant,
                           ),
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                         ),
                       ],

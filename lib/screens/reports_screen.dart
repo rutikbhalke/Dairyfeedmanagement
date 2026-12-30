@@ -119,10 +119,22 @@ class _ReportsScreenState extends State<ReportsScreen> {
         ? _selectedFarmerId
         : farmers.firstOrNull?.id;
 
+    final dairyCode = appState.activeTenant?.dairyCode.trim() ?? '';
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        SectionHeader(title: strings.reportsTitle),
+        SectionHeader(
+          title: strings.reportsTitle,
+          trailing: dairyCode.isNotEmpty
+              ? StatusPill(
+                  key: const Key('reports_dairy_code_badge'),
+                  text: isMr ? 'कोड: $dairyCode' : 'Code: $dairyCode',
+                  backgroundColor: scheme.primaryContainer,
+                  foregroundColor: scheme.onPrimaryContainer,
+                )
+              : null,
+        ),
         const SizedBox(height: 10),
 
         // Clean 2-tab pill switcher: All Reports | Member Report
@@ -297,6 +309,19 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   ),
                 ],
               ),
+              if (report.totalOpeningBalance > 0.01) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    '${isMr ? 'मागील बाकी (Opening)' : 'Opening Carry Forward'}: ${AppFormatters.formatInr(report.totalOpeningBalance)}',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -576,6 +601,19 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   ),
                 ],
               ),
+              if (row.openingBalance > 0.01) ...[
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    '${isMr ? 'मागील बाकी (Opening)' : 'Opening Carry Forward'}: ${AppFormatters.formatInr(row.openingBalance)}',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -681,7 +719,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                           text: entry.isFullySettled
                               ? (isMr ? 'सेटल' : 'Settled')
                               : (entry.isPartiallySettled
-                                  ? (isMr ? 'अंशतः' : 'Partial')
+                                  ? '${AppFormatters.formatQty(entry.settledQty)}/${AppFormatters.formatQty(entry.quantity)} ${isMr ? 'सेटल' : 'Settled'}'
                                   : (isMr ? 'बाकी' : 'Pending')),
                           backgroundColor: entry.isFullySettled
                               ? scheme.secondaryContainer
@@ -740,14 +778,17 @@ class _ReportMetric extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 2),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.titleSmall?.copyWith(
-              color: color,
-              fontWeight: FontWeight.w800,
-              fontFeatures: const [FontFeature.tabularFigures()],
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              maxLines: 1,
+              style: theme.textTheme.titleSmall?.copyWith(
+                color: color,
+                fontWeight: FontWeight.w800,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
         ],

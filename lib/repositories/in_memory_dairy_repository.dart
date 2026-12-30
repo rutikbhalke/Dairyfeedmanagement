@@ -512,8 +512,22 @@ class InMemoryDairyRepository implements DairyRepository {
       updatedAt: today,
       stockLots: initialLots,
     );
+    final openingRestock = initialStock > 1e-6
+        ? StockRestockEntry(
+            id: _nextId('rst'),
+            tenantId: tenantId,
+            feedItemId: item.id,
+            quantityAdded: initialStock,
+            restockDate: today,
+            unitPrice: unitPrice,
+            note: 'Opening stock',
+          )
+        : null;
     _snapshot = _snapshot.copyWith(
       feedItems: [..._snapshot.feedItems, item],
+      restockEntries: openingRestock != null
+          ? [openingRestock, ..._snapshot.restockEntries]
+          : _snapshot.restockEntries,
     );
     return item;
   }
@@ -1125,20 +1139,10 @@ class InMemoryDairyRepository implements DairyRepository {
         }
         final inRange = !issue.issuedDate.isBefore(startDay) &&
             !issue.issuedDate.isAfter(endDay);
-        if (inRange) {
+        final inCycle =
+            musterCycleId.isNotEmpty && issue.musterCycleId == musterCycleId;
+        if (inRange || inCycle) {
           candidateIndices.add(i);
-        }
-      }
-      // Fallback: if selected muster uses cycle ID matching issues outside dates.
-      if (candidateIndices.isEmpty) {
-        for (var i = 0; i < updatedIssues.length; i++) {
-          final issue = updatedIssues[i];
-          if (issue.tenantId == tenantId &&
-              issue.farmerId == line.farmerId &&
-              issue.musterCycleId == musterCycleId &&
-              !issue.isFullySettled) {
-            candidateIndices.add(i);
-          }
         }
       }
       candidateIndices.sort((a, b) {
@@ -1232,6 +1236,7 @@ class InMemoryDairyRepository implements DairyRepository {
     String? dairyNameEn,
     String? dairyNameMr,
     String? location,
+    String? dairyCode,
     required String ownerOrManagerName,
     required String contactNo,
     required MusterFrequency musterFrequency,
@@ -1255,6 +1260,7 @@ class InMemoryDairyRepository implements DairyRepository {
     final cleanNameEn = dairyNameEn?.trim();
     final cleanNameMr = dairyNameMr?.trim();
     final cleanLocation = location?.trim();
+    final cleanDairyCode = dairyCode?.trim();
     if ((cleanNameEn != null && cleanNameEn.isEmpty) ||
         (cleanLocation != null && cleanLocation.isEmpty)) {
       throw ArgumentError('Dairy name and location cannot be empty');
@@ -1278,6 +1284,7 @@ class InMemoryDairyRepository implements DairyRepository {
         name: resolvedNameEn,
         marathiName: resolvedNameMr,
         location: cleanLocation ?? t.location,
+        dairyCode: cleanDairyCode ?? t.dairyCode,
         ownerName: cleanOwner,
         phone: cleanPhone,
         musterFrequency: musterFrequency,

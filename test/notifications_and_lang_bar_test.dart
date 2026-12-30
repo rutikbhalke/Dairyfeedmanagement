@@ -198,8 +198,25 @@ void main() {
       expect(find.text('EN'), findsOneWidget);
       await tester.tap(find.byKey(const Key('appbar_notifications_btn')));
       await tester.pumpAndSettle();
-      expect(find.text('सूचना'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.text('सूचना'),
+        ),
+        findsOneWidget,
+      );
       expect(find.textContaining('कमी साठा: गोल्ड पेंड'), findsOneWidget);
+      // Open Logs tab -> verify Opening stock + Restock + Feed + Payment logs appear and search works
+      await tester.tap(find.textContaining('लॉग्स'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('notifications_logs_search_field')), findsOneWidget);
+      expect(find.textContaining('सुरुवातीचा साठा: गोल्ड पेंड'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const Key('notifications_logs_search_field')),
+        'गोल्ड पेंड',
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('सुरुवातीचा साठा: गोल्ड पेंड'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

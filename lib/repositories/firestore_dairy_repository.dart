@@ -853,9 +853,23 @@ class FirestoreDairyRepository implements DairyRepository {
       initialStock: initialStock,
       lowStockThreshold: lowStockThreshold,
     );
+    final openingRestock = initialStock > 1e-6
+        ? _delegate.snapshot.restockEntries
+            .cast<StockRestockEntry?>()
+            .firstWhere(
+              (r) => r != null && r.feedItemId == item.id,
+              orElse: () => null,
+            )
+        : null;
     _enqueueWrite(() async {
       final batch = _firestore.batch();
       batch.set(_firestore.collection(_colFeedItems).doc(item.id), item.toMap());
+      if (openingRestock != null) {
+        batch.set(
+          _firestore.collection(_colRestockEntries).doc(openingRestock.id),
+          openingRestock.toMap(),
+        );
+      }
       _attachTenantSummaryToBatch(batch, tenantId);
       await batch.commit();
     });
@@ -1229,6 +1243,7 @@ class FirestoreDairyRepository implements DairyRepository {
     String? dairyNameEn,
     String? dairyNameMr,
     String? location,
+    String? dairyCode,
     required String ownerOrManagerName,
     required String contactNo,
     required MusterFrequency musterFrequency,
@@ -1248,6 +1263,7 @@ class FirestoreDairyRepository implements DairyRepository {
       dairyNameEn: dairyNameEn,
       dairyNameMr: dairyNameMr,
       location: location,
+      dairyCode: dairyCode,
       ownerOrManagerName: ownerOrManagerName,
       contactNo: contactNo,
       musterFrequency: musterFrequency,

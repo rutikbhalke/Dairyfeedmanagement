@@ -117,9 +117,15 @@ class PdfReportService {
     final muted = PdfColor.fromHex('#64748B');
 
     final dairyName = tenant?.name ?? strings.appTitle;
-    final subtitle = tenant != null && tenant.location.isNotEmpty
-        ? '${tenant.location} | Dairy Feed Management'
-        : 'Dairy Feed Management';
+    final dairyCode = _pdfAscii(tenant?.dairyCode.trim() ?? '');
+    final locationPart =
+        tenant != null && tenant.location.isNotEmpty ? tenant.location : '';
+    final subtitleParts = <String>[
+      if (dairyCode.isNotEmpty) 'Code: $dairyCode',
+      if (locationPart.isNotEmpty) locationPart,
+      'Dairy Feed Management',
+    ];
+    final subtitle = subtitleParts.join(' | ');
 
     final totalMembers = report.memberRows.length;
     final isMilkBillOnly = tenant?.paymentCollectionMode ==
@@ -581,6 +587,7 @@ class PdfReportService {
     );
 
     final dairyName = _pdfAscii(tenant?.name ?? strings.appTitle);
+    final dairyCode = _pdfAscii(tenant?.dairyCode.trim() ?? '');
     final location = _pdfAscii(tenant?.location ?? '');
     final totalMembers = report.memberRows.length;
     final isMilkBillOnly = tenant?.paymentCollectionMode ==
@@ -651,6 +658,18 @@ class PdfReportService {
               ),
             ),
           ),
+          if (dairyCode.isNotEmpty)
+            pw.Center(
+              child: pw.Text(
+                'Code: $dairyCode',
+                textAlign: pw.TextAlign.center,
+                style: pw.TextStyle(
+                  fontSize: 7.5,
+                  fontWeight: pw.FontWeight.bold,
+                  color: PdfColors.black,
+                ),
+              ),
+            ),
           if (location.isNotEmpty)
             pw.Center(
               child: pw.Text(
@@ -864,6 +883,7 @@ class PdfReportService {
     final headerBg = PdfColor.fromHex('#F1F5F9');
     final muted = PdfColor.fromHex('#475569');
     final dairyName = tenant?.name ?? 'DairyBook';
+    final dairyCode = _pdfAscii(tenant?.dairyCode.trim() ?? '');
     final location = tenant?.location ?? '';
     final modeLabel = record.cuttingMode == MusterCuttingMode.bagWise
         ? 'Bag-wise Cutting'
@@ -913,6 +933,15 @@ class PdfReportService {
                       fontWeight: pw.FontWeight.bold,
                     ),
                   ),
+                  if (dairyCode.isNotEmpty)
+                    pw.Text(
+                      'Dairy Code: $dairyCode',
+                      style: pw.TextStyle(
+                        fontSize: 9,
+                        fontWeight: pw.FontWeight.bold,
+                        color: muted,
+                      ),
+                    ),
                   if (location.isNotEmpty)
                     pw.Text(
                       location,
@@ -1095,6 +1124,7 @@ class PdfReportService {
     final headerBg = PdfColor.fromHex('#F1F5F9');
     final muted = PdfColor.fromHex('#475569');
     final dairyName = tenant?.name ?? 'DairyBook';
+    final dairyCode = _pdfAscii(tenant?.dairyCode.trim() ?? '');
     final totalBags = entries.fold<double>(0.0, (s, e) => s + e.quantity);
     final settledBags = entries.fold<double>(0.0, (s, e) => s + e.settledQty);
     final pendingBags = (totalBags - settledBags).clamp(0.0, totalBags);
@@ -1136,6 +1166,15 @@ class PdfReportService {
                     dairyName,
                     style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold),
                   ),
+                  if (dairyCode.isNotEmpty)
+                    pw.Text(
+                      'Dairy Code: $dairyCode',
+                      style: pw.TextStyle(
+                        fontSize: 9,
+                        fontWeight: pw.FontWeight.bold,
+                        color: muted,
+                      ),
+                    ),
                   pw.Text(
                     'Member: ${farmer.cattleGroupCode} - ${farmer.name}',
                     style: pw.TextStyle(fontSize: 10, fontWeight: pw.FontWeight.bold),

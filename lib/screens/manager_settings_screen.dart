@@ -32,6 +32,7 @@ class ManagerSettingsScreen extends StatefulWidget {
 class _ManagerSettingsScreenState extends State<ManagerSettingsScreen>
     with WidgetsBindingObserver {
   final _dairyNameController = TextEditingController();
+  final _dairyCodeController = TextEditingController();
   final _locationController = TextEditingController();
   final _nameController = TextEditingController();
   final _contactController = TextEditingController();
@@ -131,6 +132,7 @@ class _ManagerSettingsScreenState extends State<ManagerSettingsScreen>
                 tenant.marathiName.trim().isNotEmpty)
             ? tenant.marathiName
             : tenant.name;
+    _dairyCodeController.text = tenant.dairyCode;
     _locationController.text = tenant.location;
     _nameController.text =
         tenant.ownerName.isNotEmpty ? tenant.ownerName : (manager?.fullName ?? '');
@@ -212,6 +214,7 @@ class _ManagerSettingsScreenState extends State<ManagerSettingsScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _dairyNameController.dispose();
+    _dairyCodeController.dispose();
     _locationController.dispose();
     _nameController.dispose();
     _contactController.dispose();
@@ -283,6 +286,7 @@ class _ManagerSettingsScreenState extends State<ManagerSettingsScreen>
     final appState = context.read<AppState>();
     final strings = appState.strings;
     final dairyName = _dairyNameController.text.trim();
+    final dairyCode = _dairyCodeController.text.trim();
     final location = _locationController.text.trim();
     final name = _nameController.text.trim();
     final contact = _contactController.text.trim();
@@ -299,6 +303,7 @@ class _ManagerSettingsScreenState extends State<ManagerSettingsScreen>
       dairyNameEn: dairyName,
       dairyNameMr: dairyName,
       location: location,
+      dairyCode: dairyCode,
       ownerOrManagerName: name,
       contactNo: contact,
       musterFrequency: _selectedFrequency,
@@ -574,6 +579,23 @@ class _ManagerSettingsScreenState extends State<ManagerSettingsScreen>
                             setState(() => _errorText = null);
                           }
                         },
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        key: const Key('settings_dairy_code_field'),
+                        controller: _dairyCodeController,
+                        textInputAction: TextInputAction.next,
+                        textCapitalization: TextCapitalization.characters,
+                        decoration: InputDecoration(
+                          labelText: appState.language == AppLanguage.marathi
+                              ? 'डेअरी कोड (ऐच्छिक)'
+                              : 'Dairy Code (optional)',
+                          hintText: appState.language == AppLanguage.marathi
+                              ? 'उदा. D-101'
+                              : 'e.g. D-101',
+                          prefixIcon: const Icon(Icons.badge_outlined),
+                          border: const OutlineInputBorder(),
+                        ),
                       ),
                       const SizedBox(height: 14),
                       TextField(

@@ -354,5 +354,100 @@ void main() {
         expect(added.maxStockQty, 40);
       },
     );
+
+    testWidgets(
+      'Low Stock Alerts popup defaults to showing only low-stock feeds with Restock action and switches to All Stock',
+      (tester) async {
+        tester.view.physicalSize = const Size(360, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final s = _seedSingleFeedRepo();
+        // Low stock feed: 10 left <= alert 20
+        final lowFeed = s.repo.addFeedItem(
+          tenantId: s.tenant.id,
+          type: FeedType.cottonseedCake,
+          nameEn: 'Low Cake',
+          nameMr: 'कमी ढेप',
+          unit: FeedUnit.bag50Kg,
+          unitPrice: 1800,
+          initialStock: 10,
+          lowStockThreshold: 20,
+        );
+
+        final appState = AppState(
+          repository: s.repo,
+          preferences: _StockTestPrefs(
+            UserSession(
+              isAuthenticated: true,
+              loginRole: UserRole.manager,
+              role: UserRole.manager,
+              activeTenantId: s.tenant.id,
+              activeManagerId: s.manager.id,
+            ),
+          ),
+          authService: InMemoryAuthService(),
+          clockProvider: () => DateTime(2026, 12, 26),
+        );
+        await appState.loadPreferences();
+
+        await tester.pumpWidget(
+          ChangeNotifierProvider.value(
+            value: appState,
+            child: MaterialApp(
+              theme: AppTheme.lightTheme(),
+              home: const Scaffold(body: FeedManagementScreen()),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Tap Low Stock Alerts card -> defaults to Low Stock (1) showing ONLY Low Cake
+        await tester.tap(find.byKey(const Key('low_stock_alerts_card')));
+        await tester.pumpAndSettle();
+        final dlg = find.byKey(const Key('manage_stock_alerts_dialog'));
+        expect(dlg, findsOneWidget);
+        expect(find.text('Low Stock (1)'), findsOneWidget);
+        expect(find.text('All Stock (2)'), findsOneWidget);
+        expect(
+          find.descendant(of: dlg, matching: find.text('Low Cake')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: dlg, matching: find.text('hira')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(Key('low_alert_restock_btn_${lowFeed.id}')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+
+        // Switch to All Stock (2) -> both Low Cake and hira appear
+        await tester.tap(find.text('All Stock (2)'));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(of: dlg, matching: find.text('Low Cake')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: dlg, matching: find.text('hira')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+
+        // Switch to Marathi and check cleanly with zero overflow
+        await tester.tap(find.descendant(of: dlg, matching: find.text('Cancel')));
+        await tester.pumpAndSettle();
+        await appState.toggleLanguage();
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('low_stock_alerts_card')));
+        await tester.pumpAndSettle();
+        expect(find.text('कमी साठा (1)'), findsOneWidget);
+        expect(find.text('कमी ढेप'), findsWidgets);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }
