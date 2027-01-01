@@ -168,6 +168,18 @@ abstract class DairyRepository {
     required String issueId,
   });
 
+  void markFeedIssueMessageSent({
+    required String tenantId,
+    required String issueId,
+    bool? whatsappSent,
+    bool? smsSent,
+  });
+
+  FeedIssueEntry deleteFeedIssue({
+    required String tenantId,
+    required String issueId,
+  });
+
   // Manager: Farmer accounts & 15-day muster billing
   FarmerAccount addFarmer({
     required String tenantId,
@@ -184,6 +196,11 @@ abstract class DairyRepository {
     required String marathiName,
     required String cattleGroupCode,
     required String phone,
+  });
+
+  MemberDeleteEligibility checkFarmerDeleteEligibility({
+    required String tenantId,
+    required String farmerId,
   });
 
   void deleteFarmer({
@@ -241,9 +258,13 @@ abstract class DairyRepository {
     WhatsAppSendMode? whatsappSendMode,
     String? whatsappWebhookUrl,
     String? whatsappFestivalMessage,
+    bool? whatsappFestivalEnabled,
+    int? whatsappFestivalDelaySeconds,
     SmsSendMode? smsSendMode,
     String? smsWebhookUrl,
     String? smsFestivalMessage,
+    bool? smsFestivalEnabled,
+    int? smsFestivalDelaySeconds,
     String? activeManagerId,
   });
 
@@ -302,3 +323,11 @@ class BulkPaymentItem {
   final double amount;
   final String note;
 }
+
+typedef MemberDeleteEligibility = ({
+  bool canDelete,
+  double pendingBalance,
+  double unsettledBags,
+  double totalFeed,
+  double totalPaid,
+});

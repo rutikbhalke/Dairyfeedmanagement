@@ -939,6 +939,7 @@ Future<void> showDashboardPaymentsDialog(
   required List<DashboardPaymentRow> rows,
   required double totalBags,
   required double totalAmount,
+  List<FeedIssueEntry> issuedEntries = const [],
 }) {
   return showDialog<void>(
     context: context,
@@ -947,6 +948,7 @@ Future<void> showDashboardPaymentsDialog(
       rows: rows,
       totalBags: totalBags,
       totalAmount: totalAmount,
+      issuedEntries: issuedEntries,
     ),
   );
 }
@@ -957,12 +959,14 @@ class _DashboardPaymentsDialog extends StatefulWidget {
     required this.rows,
     required this.totalBags,
     required this.totalAmount,
+    required this.issuedEntries,
   });
 
   final String periodLabel;
   final List<DashboardPaymentRow> rows;
   final double totalBags;
   final double totalAmount;
+  final List<FeedIssueEntry> issuedEntries;
 
   @override
   State<_DashboardPaymentsDialog> createState() =>
@@ -971,7 +975,14 @@ class _DashboardPaymentsDialog extends StatefulWidget {
 
 class _DashboardPaymentsDialogState extends State<_DashboardPaymentsDialog> {
   final _searchController = TextEditingController();
+  late bool _showReceivedTab;
   String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _showReceivedTab = widget.issuedEntries.isEmpty;
+  }
 
   @override
   void dispose() {
@@ -990,6 +1001,23 @@ class _DashboardPaymentsDialogState extends State<_DashboardPaymentsDialog> {
     final dateFmt = DateFormat('dd MMM yyyy • hh:mm a');
     final shortDateFmt = DateFormat('dd MMM');
 
+    final sortedIssues = List<FeedIssueEntry>.from(widget.issuedEntries)
+      ..sort((a, b) {
+        final cmp = b.issuedDate.compareTo(a.issuedDate);
+        return cmp != 0 ? cmp : b.id.compareTo(a.id);
+      });
+    final filteredIssues = sortedIssues.where((entry) {
+      if (_query.isEmpty) return true;
+      final q = _query.toLowerCase();
+      final farmer = appState.findFarmerById(entry.farmerId);
+      final farmerText = farmer == null
+          ? entry.farmerId
+          : '${farmer.name} ${farmer.marathiName} ${farmer.cattleGroupCode}';
+      return farmerText.toLowerCase().contains(q) ||
+          entry.feedNameEn.toLowerCase().contains(q) ||
+          entry.feedNameMr.toLowerCase().contains(q);
+    }).toList();
+
     final filtered = widget.rows.where((row) {
       if (_query.isEmpty) return true;
       final q = _query.toLowerCase();
@@ -1003,12 +1031,18 @@ class _DashboardPaymentsDialogState extends State<_DashboardPaymentsDialog> {
           row.payment.note.toLowerCase().contains(q);
     }).toList();
 
-    final displayBags = _query.isEmpty
-        ? widget.totalBags
-        : filtered.fold<double>(0.0, (s, r) => s + r.bagsCount);
-    final displayAmount = _query.isEmpty
-        ? widget.totalAmount
-        : filtered.fold<double>(0.0, (s, r) => s + r.payment.amount);
+    final displayBags = _showReceivedTab
+        ? (_query.isEmpty
+            ? widget.totalBags
+            : filtered.fold<double>(0.0, (s, r) => s + r.bagsCount))
+        : filteredIssues.fold<double>(0.0, (s, e) => s + e.quantity);
+    final displayAmount = _showReceivedTab
+        ? (_query.isEmpty
+            ? widget.totalAmount
+            : filtered.fold<double>(0.0, (s, r) => s + r.payment.amount))
+        : filteredIssues.fold<double>(0.0, (s, e) => s + e.totalCost);
+    final activeCount =
+        _showReceivedTab ? widget.rows.length : sortedIssues.length;
 
     return Dialog(
       key: const Key('dashboard_payments_dialog'),
@@ -1048,9 +1082,13 @@ class _DashboardPaymentsDialogState extends State<_DashboardPaymentsDialog> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          isMr
-                              ? 'जमा पेमेंट व बॅग तपशील'
-                              : 'Payments & Paid Bags',
+                          _showReceivedTab
+                              ? (isMr
+                                  ? 'जमा पेमेंट व बॅग तपशील'
+                                  : 'Received Payments & Bags')
+                              : (isMr
+                                  ? 'एकूण खाद्य रक्कम तपशील'
+                                  : 'Total Feed Payment Details'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.titleMedium?.copyWith(
@@ -1059,7 +1097,7 @@ class _DashboardPaymentsDialogState extends State<_DashboardPaymentsDialog> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '${widget.periodLabel} • ${widget.rows.length} ${isMr ? 'नोंदी' : 'entries'}',
+                          '${widget.periodLabel} • $activeCount ${isMr ? 'नोंदी' : 'entries'}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.labelSmall?.copyWith(
@@ -1076,7 +1114,38 @@ class _DashboardPaymentsDialogState extends State<_DashboardPaymentsDialog> {
                 ],
               ),
             ),
-            if (widget.rows.length > 5)
+            if (widget.issuedEntries.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: SegmentedButton<bool>(
+                  key: const Key('payments_dialog_tab_switcher'),
+                  showSelectedIcon: false,
+                  segments: [
+                    ButtonSegment(
+                      value: false,
+                      label: Text(
+                        isMr ? 'सर्व बॅग रक्कम' : 'All Bags',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    ButtonSegment(
+                      value: true,
+                      label: Text(
+                        isMr
+                            ? 'जमा (${widget.rows.length})'
+                            : 'Received (${widget.rows.length})',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                  selected: {_showReceivedTab},
+                  onSelectionChanged: (sel) =>
+                      setState(() => _showReceivedTab = sel.first),
+                ),
+              ),
+            if (activeCount > 5)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
                 child: TextField(
@@ -1100,9 +1169,107 @@ class _DashboardPaymentsDialogState extends State<_DashboardPaymentsDialog> {
               ),
             const Divider(height: 1),
 
-            // Payments & bags list
+            // All Bags Payment OR Received Payments list
             Flexible(
-              child: filtered.isEmpty
+              child: !_showReceivedTab
+                  ? (filteredIssues.isEmpty
+                      ? Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                            isMr
+                                ? 'निवडलेल्या कालावधीत खाद्य वाटप नोंद नाही.'
+                                : 'No issued bags in this period.',
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        )
+                      : ListView.separated(
+                          shrinkWrap: true,
+                          padding: const EdgeInsets.all(12),
+                          itemCount: filteredIssues.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
+                          itemBuilder: (context, idx) {
+                            final entry = filteredIssues[idx];
+                            final farmer =
+                                appState.findFarmerById(entry.farmerId);
+                            final farmerName = farmer == null
+                                ? entry.farmerId
+                                : (isMr ? farmer.marathiName : farmer.name);
+                            final memberLabel = farmer == null
+                                ? farmerName
+                                : '${farmer.cattleGroupCode} • $farmerName';
+                            final feedName =
+                                isMr ? entry.feedNameMr : entry.feedNameEn;
+                            final rate = entry.quantity > 0
+                                ? entry.totalCost / entry.quantity
+                                : entry.unitPrice;
+                            return Container(
+                              padding: const EdgeInsets.all(11),
+                              decoration: BoxDecoration(
+                                color: scheme.surfaceContainerLow,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: scheme.outlineVariant
+                                      .withValues(alpha: 0.7),
+                                ),
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          memberLabel,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.bodyMedium
+                                              ?.copyWith(
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          dateFmt.format(entry.issuedDate),
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                            color: scheme.onSurfaceVariant,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          '$feedName • ${AppFormatters.formatQty(entry.quantity)} $bagsWord × ${AppFormatters.formatInr(rate)}',
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    AppFormatters.formatInr(entry.totalCost),
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      color: scheme.secondary,
+                                      fontWeight: FontWeight.w800,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ))
+                  : filtered.isEmpty
                   ? Padding(
                       padding: const EdgeInsets.all(24),
                       child: Text(

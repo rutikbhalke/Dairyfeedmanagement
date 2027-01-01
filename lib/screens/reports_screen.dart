@@ -400,7 +400,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                '${row.farmer.cattleGroupCode} • $name',
+                                '${row.farmer.cattleGroupCode} • $name${row.farmer.isDeleted ? (isMr ? ' (हटवलेले)' : ' (Archived)') : ''}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.bodyMedium?.copyWith(

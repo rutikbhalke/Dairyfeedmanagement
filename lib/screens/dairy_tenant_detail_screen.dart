@@ -293,6 +293,181 @@ class DairyTenantDetailScreen extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Card(
+              key: const Key('admin_festival_access_card'),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.celebration_rounded,
+                          size: 18,
+                          color: scheme.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            appState.language == AppLanguage.marathi
+                                ? 'सण मेसेज नियंत्रण (Festival Msg)'
+                                : 'Festival Message Access',
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleSmall
+                                ?.copyWith(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Divider(height: 16),
+                    SwitchListTile(
+                      key: Key('admin_toggle_wa_festival_${tenant.id}'),
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      secondary: Icon(
+                        Icons.chat_rounded,
+                        color: tenant.whatsappFestivalEnabled
+                            ? scheme.secondary
+                            : scheme.outline,
+                      ),
+                      title: Text(
+                        appState.language == AppLanguage.marathi
+                            ? 'WhatsApp सण मेसेज'
+                            : 'WhatsApp Festival Msg',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        tenant.whatsappFestivalEnabled
+                            ? (appState.language == AppLanguage.marathi
+                                ? 'या डेअरीसाठी सुरू आहे'
+                                : 'Enabled for this dairy')
+                            : (appState.language == AppLanguage.marathi
+                                ? 'सुपर अ‍ॅडमिनने बंद केले आहे'
+                                : 'Disabled by Super Admin'),
+                      ),
+                      value: tenant.whatsappFestivalEnabled,
+                      onChanged: (val) => appState.updateTenantFestivalAccess(
+                        tenantId: tenant.id,
+                        whatsappFestivalEnabled: val,
+                      ),
+                    ),
+                    if (tenant.whatsappFestivalEnabled) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(left: 40, bottom: 8),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              appState.language == AppLanguage.marathi
+                                  ? 'WhatsApp मेसेज अंतर (सेकंद)'
+                                  : 'WhatsApp delay between messages',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .labelSmall
+                                  ?.copyWith(color: scheme.onSurfaceVariant),
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children:
+                                  const [4, 6, 8, 12, 15, 20, 30].map((sec) {
+                                return ChoiceChip(
+                                  key: Key('admin_wa_delay_${sec}s'),
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text('${sec}s'),
+                                  selected:
+                                      tenant.whatsappFestivalDelaySeconds ==
+                                          sec,
+                                  onSelected: (_) =>
+                                      appState.updateTenantFestivalAccess(
+                                    tenantId: tenant.id,
+                                    whatsappFestivalDelaySeconds: sec,
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    SwitchListTile(
+                      key: Key('admin_toggle_sms_festival_${tenant.id}'),
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      secondary: Icon(
+                        Icons.sms_rounded,
+                        color: tenant.smsFestivalEnabled
+                            ? scheme.primary
+                            : scheme.outline,
+                      ),
+                      title: Text(
+                        appState.language == AppLanguage.marathi
+                            ? 'SMS सण मेसेज'
+                            : 'SMS Festival Msg',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                      subtitle: Text(
+                        tenant.smsFestivalEnabled
+                            ? (appState.language == AppLanguage.marathi
+                                ? 'या डेअरीसाठी सुरू आहे'
+                                : 'Enabled for this dairy')
+                            : (appState.language == AppLanguage.marathi
+                                ? 'सुपर अ‍ॅडमिनने बंद केले आहे'
+                                : 'Disabled by Super Admin'),
+                      ),
+                      value: tenant.smsFestivalEnabled,
+                      onChanged: (val) => appState.updateTenantFestivalAccess(
+                        tenantId: tenant.id,
+                        smsFestivalEnabled: val,
+                      ),
+                    ),
+                    if (tenant.smsFestivalEnabled) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(left: 40, bottom: 4),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              appState.language == AppLanguage.marathi
+                                  ? 'SMS मेसेज अंतर (सेकंद)'
+                                  : 'SMS delay between messages',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .labelSmall
+                                  ?.copyWith(color: scheme.onSurfaceVariant),
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children:
+                                  const [2, 4, 6, 8, 12, 15, 20].map((sec) {
+                                return ChoiceChip(
+                                  key: Key('admin_sms_delay_${sec}s'),
+                                  visualDensity: VisualDensity.compact,
+                                  label: Text('${sec}s'),
+                                  selected:
+                                      tenant.smsFestivalDelaySeconds == sec,
+                                  onSelected: (_) =>
+                                      appState.updateTenantFestivalAccess(
+                                    tenantId: tenant.id,
+                                    smsFestivalDelaySeconds: sec,
+                                  ),
+                                );
+                              }).toList(),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Card(
               child: Padding(
                 padding: const EdgeInsets.all(16),
                 child: Column(
@@ -406,6 +581,62 @@ class DairyTenantDetailScreen extends StatelessWidget {
                 isExpired
                     ? strings.previewLockScreen
                     : strings.openInManagerMode,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Card(
+              margin: EdgeInsets.zero,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(
+                  color: scheme.error.withValues(alpha: 0.45),
+                ),
+              ),
+              child: ListTile(
+                key: const Key('admin_clear_all_data_btn'),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 4,
+                ),
+                leading: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: scheme.errorContainer,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Icon(
+                    Icons.cleaning_services_rounded,
+                    size: 20,
+                    color: scheme.error,
+                  ),
+                ),
+                title: Text(
+                  appState.language == AppLanguage.marathi
+                      ? 'सर्व डेटा साफ करा'
+                      : 'Clear All Data',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: scheme.error,
+                  ),
+                ),
+                subtitle: Text(
+                  appState.language == AppLanguage.marathi
+                      ? 'फक्त या डेअरीचे सभासद, साठा, बिले, पेमेंट्स व अहवाल डिलीट करा'
+                      : 'Clear members, stock, bills, payments & reports for this dairy',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                ),
+                trailing: Icon(
+                  Icons.chevron_right_rounded,
+                  color: scheme.error,
+                ),
+                onTap: () => _startClearAllDataFlow(
+                  context,
+                  appState: appState,
+                  tenantId: tenant.id,
+                  dairyName: displayName,
+                ),
               ),
             ),
             const SizedBox(height: 12),
@@ -1039,6 +1270,302 @@ class _ManagerFormDialogState extends State<_ManagerFormDialog> {
             }
           },
           child: Text(strings.saveEntry),
+        ),
+      ],
+    );
+  }
+}
+
+Future<void> _startClearAllDataFlow(
+  BuildContext context, {
+  required AppState appState,
+  required String tenantId,
+  required String dairyName,
+}) async {
+  final isMr = appState.language == AppLanguage.marathi;
+  final passwordVerified = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _AdminClearDataPasswordDialog(
+      appState: appState,
+      isMr: isMr,
+      dairyName: dairyName,
+    ),
+  );
+  if (passwordVerified != true || !context.mounted) return;
+
+  final confirmed = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (dialogCtx) {
+      final scheme = Theme.of(dialogCtx).colorScheme;
+      return AlertDialog(
+        icon: Icon(Icons.delete_forever_rounded, color: scheme.error, size: 32),
+        iconPadding: const EdgeInsets.only(top: 14, bottom: 4),
+        titlePadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+        contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+        title: Text(
+          isMr ? 'सर्व डेटा डिलीट करायचा का?' : 'Delete All Data?',
+          textAlign: TextAlign.center,
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                dairyName,
+                style: Theme.of(dialogCtx)
+                    .textTheme
+                    .titleSmall
+                    ?.copyWith(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                isMr
+                    ? 'यामुळे या डेअरीमधील खालील सर्व डेटा कायमचा डिलीट होईल:'
+                    : 'This will permanently delete all of the following data for this dairy:',
+                style: Theme.of(dialogCtx).textTheme.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                isMr
+                    ? '• सर्व सभासद व त्यांची खाती\n• सर्व पशुखाद्य साठा व रीस्टॉक नोंदी\n• सर्व खाद्य वाटप, पेमेंट्स आणि जमा\n• सर्व जुनी मस्टर्स व सेटल अहवाल'
+                    : '• All members and their accounts\n• All feed stock and restock entries\n• All feed issues and payments\n• All old musters and settled reports',
+                style: Theme.of(dialogCtx).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: scheme.errorContainer.withValues(alpha: 0.5),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  isMr
+                      ? 'डेअरी नाव, लायसन्स आणि मॅनेजर लॉगिन सुरक्षित राहतील. डिलीट करण्यापूर्वी बॅकअप घेण्याची शिफारस करतो. ही क्रिया परत फिरवता येणार नाही.'
+                      : 'Dairy profile, license, and manager login accounts will remain intact. We recommend taking a backup first. This action cannot be undone.',
+                  style: Theme.of(dialogCtx).textTheme.labelSmall?.copyWith(
+                        color: scheme.onErrorContainer,
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            key: const Key('clear_data_cancel_confirm_btn'),
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: Text(isMr ? 'रद्द करा' : 'Cancel'),
+          ),
+          FilledButton.icon(
+            key: const Key('clear_data_confirm_delete_btn'),
+            style: FilledButton.styleFrom(
+              backgroundColor: scheme.error,
+              foregroundColor: scheme.onError,
+            ),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            icon: const Icon(Icons.delete_forever_rounded, size: 18),
+            label: Text(isMr ? 'होय, डिलीट करा' : 'Delete All Data'),
+          ),
+        ],
+      );
+    },
+  );
+  if (confirmed != true || !context.mounted) return;
+
+  try {
+    await appState.clearAllTenantData(tenantId);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            isMr
+                ? '$dairyName मधील सर्व डेटा यशस्वीरित्या डिलीट केला.'
+                : 'All data cleared for $dairyName.',
+          ),
+        ),
+      );
+  } catch (e) {
+    if (!context.mounted) return;
+    final msg = e.toString();
+    final isPermDenied = msg.contains('permission-denied') ||
+        msg.contains('Missing or insufficient permissions');
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          backgroundColor: Theme.of(context).colorScheme.error,
+          duration: const Duration(seconds: 6),
+          content: Text(
+            isPermDenied
+                ? (isMr
+                    ? 'Firebase नियम (firestore.rules) अपडेट नाहीत. कृपया Firebase Console मध्ये नवीन firestore.rules Publish करा.'
+                    : 'Firestore permission denied. Please publish the updated firestore.rules in Firebase Console.')
+                : (isMr
+                    ? 'डेटा डिलीट करताना त्रुटी आली: $msg'
+                    : 'Failed to clear data. Please try again.'),
+          ),
+        ),
+      );
+  }
+}
+
+class _AdminClearDataPasswordDialog extends StatefulWidget {
+  const _AdminClearDataPasswordDialog({
+    required this.appState,
+    required this.isMr,
+    required this.dairyName,
+  });
+
+  final AppState appState;
+  final bool isMr;
+  final String dairyName;
+
+  @override
+  State<_AdminClearDataPasswordDialog> createState() =>
+      _AdminClearDataPasswordDialogState();
+}
+
+class _AdminClearDataPasswordDialogState
+    extends State<_AdminClearDataPasswordDialog> {
+  final _passwordController = TextEditingController();
+  bool _obscure = true;
+  bool _verifying = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final pwd = _passwordController.text;
+    if (pwd.isEmpty) {
+      setState(() {
+        _error = widget.isMr
+            ? 'कृपया लॉगिन पासवर्ड टाका.'
+            : 'Please enter your login password.';
+      });
+      return;
+    }
+    setState(() {
+      _verifying = true;
+      _error = null;
+    });
+    final res = await widget.appState.verifyCurrentLoginPassword(pwd);
+    if (!mounted) return;
+    if (res.error != null) {
+      setState(() {
+        _verifying = false;
+        _error = res.error == LoginError.invalidCredentials
+            ? (widget.isMr
+                ? 'चुकीचा पासवर्ड. कृपया बरोबर सुपर अ‍ॅडमिन पासवर्ड टाका.'
+                : 'Incorrect password. Please enter your Super Admin password.')
+            : (widget.isMr
+                ? 'पासवर्ड तपासता आला नाही. पुन्हा प्रयत्न करा.'
+                : 'Could not verify password. Please try again.');
+      });
+      return;
+    }
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final isMr = widget.isMr;
+    return AlertDialog(
+      icon: Icon(Icons.lock_person_rounded, color: scheme.error, size: 28),
+      iconPadding: const EdgeInsets.only(top: 14, bottom: 4),
+      titlePadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+      contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+      title: Text(
+        isMr ? 'लॉगिन पासवर्ड तपासा' : 'Verify Super Admin Password',
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              isMr
+                  ? '${widget.dairyName} चा सर्व डेटा साफ करण्यापूर्वी सुरक्षिततेसाठी तुमचा सुपर अ‍ॅडमिन पासवर्ड टाका.'
+                  : 'For security, enter your Super Admin password before clearing all data for ${widget.dairyName}.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              key: const Key('clear_data_password_field'),
+              controller: _passwordController,
+              obscureText: _obscure,
+              enabled: !_verifying,
+              decoration: InputDecoration(
+                labelText: isMr ? 'लॉगिन पासवर्ड' : 'Login Password',
+                prefixIcon: const Icon(Icons.lock_outline_rounded, size: 18),
+                suffixIcon: IconButton(
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => setState(() => _obscure = !_obscure),
+                  icon: Icon(
+                    _obscure
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    size: 18,
+                  ),
+                ),
+                isDense: true,
+              ),
+              onSubmitted: (_) => _verifying ? null : _submit(),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                _error!,
+                key: const Key('clear_data_password_error'),
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: scheme.error,
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _verifying ? null : () => Navigator.of(context).pop(false),
+          child: Text(isMr ? 'रद्द करा' : 'Cancel'),
+        ),
+        FilledButton(
+          key: const Key('clear_data_verify_btn'),
+          style: FilledButton.styleFrom(
+            backgroundColor: scheme.error,
+            foregroundColor: scheme.onError,
+          ),
+          onPressed: _verifying ? null : _submit,
+          child: _verifying
+              ? SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: scheme.onError,
+                  ),
+                )
+              : Text(isMr ? 'तपासा' : 'Verify'),
         ),
       ],
     );

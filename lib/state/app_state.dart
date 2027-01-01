@@ -204,11 +204,22 @@ class AppState extends ChangeNotifier {
   String get whatsappFestivalMessage =>
       activeTenant?.whatsappFestivalMessage ?? '';
 
+  bool get isWhatsAppFestivalEnabled =>
+      activeTenant?.whatsappFestivalEnabled ?? true;
+
+  int get whatsappFestivalDelaySeconds =>
+      activeTenant?.whatsappFestivalDelaySeconds ?? 6;
+
   SmsSendMode get smsSendMode => activeTenant?.smsSendMode ?? SmsSendMode.off;
 
   String get smsWebhookUrl => activeTenant?.smsWebhookUrl ?? '';
 
   String get smsFestivalMessage => activeTenant?.smsFestivalMessage ?? '';
+
+  bool get isSmsFestivalEnabled => activeTenant?.smsFestivalEnabled ?? true;
+
+  int get smsFestivalDelaySeconds =>
+      activeTenant?.smsFestivalDelaySeconds ?? 2;
 
   ManagerProfile? get activeManager {
     if (_session.activeManagerId != null) {
@@ -271,12 +282,20 @@ class AppState extends ChangeNotifier {
 
   void _ensureFarmersCache() {
     if (_farmersVersion == _cacheVersion) return;
-    final list = _snapshot.farmers
-        .where((f) => !f.isDeleted && f.tenantId == _activeTenantId)
+    final allTenantFarmers = _snapshot.farmers
+        .where((f) => f.tenantId == _activeTenantId)
         .toList();
-    _cachedTenantFarmers = list;
-    _cachedFarmersById = {for (final f in list) f.id: f};
+    _cachedTenantFarmers =
+        allTenantFarmers.where((f) => !f.isDeleted).toList();
+    // Keep soft-deleted farmers indexed by ID so historical feed issues,
+    // payments, dashboard popups, and reports still show the member's name.
+    _cachedFarmersById = {for (final f in allTenantFarmers) f.id: f};
     _farmersVersion = _cacheVersion;
+  }
+
+  List<FarmerAccount> get _tenantFarmersIncludingDeleted {
+    _ensureFarmersCache();
+    return _cachedFarmersById.values.toList();
   }
 
   List<MusterCycle> get tenantCycles {
@@ -584,7 +603,7 @@ class AppState extends ChangeNotifier {
       final isMilkBillOnly = activeTenant?.paymentCollectionMode ==
           DairyPaymentCollectionMode.milkBillDeduction;
 
-      final rows = tenantFarmers.map((farmer) {
+      final rows = _tenantFarmersIncludingDeleted.map((farmer) {
         final rawOpening = _computePriorBalanceForFarmer(
           farmer.id,
           startDay,
@@ -625,7 +644,13 @@ class AppState extends ChangeNotifier {
           issueEntries: issues,
           paymentRecords: payments,
         );
-      }).toList();
+      }).where(
+        (r) =>
+            !r.farmer.isDeleted ||
+            r.openingBalance.abs() > 0.01 ||
+            r.issueEntries.isNotEmpty ||
+            r.paymentRecords.isNotEmpty,
+      ).toList();
 
       return PeriodReportData(
         periodType: ReportPeriodType.customRange,
@@ -675,7 +700,7 @@ class AppState extends ChangeNotifier {
           59,
           999,
         );
-        final rows = tenantFarmers.map((farmer) {
+        final rows = _tenantFarmersIncludingDeleted.map((farmer) {
           final issues = _snapshot.feedIssues
               .where(
                 (i) =>
@@ -708,7 +733,12 @@ class AppState extends ChangeNotifier {
             issueEntries: issues,
             paymentRecords: payments,
           );
-        }).toList();
+        }).where(
+          (r) =>
+              !r.farmer.isDeleted ||
+              r.issueEntries.isNotEmpty ||
+              r.paymentRecords.isNotEmpty,
+        ).toList();
         return PeriodReportData(
           periodType: ReportPeriodType.muster,
           periodLabel: AppFormatters.formatMusterRange(targetCycle, _language),
@@ -800,7 +830,7 @@ class AppState extends ChangeNotifier {
       }
     }
 
-    final rows = tenantFarmers.map((farmer) {
+    final rows = _tenantFarmersIncludingDeleted.map((farmer) {
       final issues = _snapshot.feedIssues
           .where(
             (i) =>
@@ -844,7 +874,13 @@ class AppState extends ChangeNotifier {
         issueEntries: issues,
         paymentRecords: payments,
       );
-    }).toList();
+    }).where(
+      (r) =>
+          !r.farmer.isDeleted ||
+          r.openingBalance.abs() > 0.01 ||
+          r.issueEntries.isNotEmpty ||
+          r.paymentRecords.isNotEmpty,
+    ).toList();
 
     return PeriodReportData(
       periodType: periodType,
@@ -1272,23 +1308,32 @@ class AppState extends ChangeNotifier {
     return (error: LoginError.invalidCredentials, detail: null);
   }
 
-  /// Clears all business data for the active dairy tenant while preserving
-  /// the dairy profile, license, and manager login credentials.
-  Future<void> clearAllActiveTenantData() async {
-    if (_activeTenantId.isEmpty) {
-      throw StateError('No active dairy selected');
+  /// Clears all business data for [tenantId] while preserving the dairy
+  /// profile, license, and manager login credentials. Restricted to Super Admin.
+  Future<void> clearAllTenantData(String tenantId) async {
+    if (_session.loginRole != UserRole.superAdmin) {
+      throw StateError('Only Super Admin can clear all dairy data');
     }
-    await repository.clearAllTenantData(_activeTenantId);
-    _selectedCycleIdOverride = null;
-    _lastReadNotificationsByTenant.remove(_activeTenantId);
+    if (tenantId.isEmpty) {
+      throw StateError('No dairy selected');
+    }
+    await repository.clearAllTenantData(tenantId);
+    if (_activeTenantId == tenantId) {
+      _selectedCycleIdOverride = null;
+    }
+    _lastReadNotificationsByTenant.remove(tenantId);
     if (preferences is SharedPreferencesService) {
       try {
         final prefs = await SharedPreferences.getInstance();
-        await prefs.remove('dairy_notif_last_read_$_activeTenantId');
+        await prefs.remove('dairy_notif_last_read_$tenantId');
       } catch (_) {}
     }
     notifyListeners();
   }
+
+  /// Clears all business data for the active dairy tenant (Super Admin only).
+  Future<void> clearAllActiveTenantData() =>
+      clearAllTenantData(_activeTenantId);
 
   Future<void> _ensureNotifReadLoaded(String tenantId) async {
     if (tenantId.isEmpty || _loadedNotifReadTenants.contains(tenantId)) return;
@@ -1704,6 +1749,35 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  void markFeedIssueMessageSent({
+    required String issueId,
+    bool? whatsappSent,
+    bool? smsSent,
+  }) {
+    if (_activeTenantId.isEmpty) return;
+    repository.markFeedIssueMessageSent(
+      tenantId: _activeTenantId,
+      issueId: issueId,
+      whatsappSent: whatsappSent,
+      smsSent: smsSent,
+    );
+    notifyListeners();
+  }
+
+  FeedIssueEntry? deleteFeedIssue(String issueId) {
+    if (_activeTenantId.isEmpty) return null;
+    try {
+      final deleted = repository.deleteFeedIssue(
+        tenantId: _activeTenantId,
+        issueId: issueId,
+      );
+      notifyListeners();
+      return deleted;
+    } on ArgumentError {
+      return null;
+    }
+  }
+
   bool restockFeed({
     required String feedItemId,
     required double quantityToAdd,
@@ -1900,13 +1974,34 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  void deleteFarmer(String farmerId) {
-    if (_activeTenantId.isEmpty) return;
-    repository.deleteFarmer(
+  MemberDeleteEligibility checkFarmerDeleteEligibility(String farmerId) {
+    if (_activeTenantId.isEmpty) {
+      return (
+        canDelete: false,
+        pendingBalance: 0.0,
+        unsettledBags: 0.0,
+        totalFeed: 0.0,
+        totalPaid: 0.0,
+      );
+    }
+    return repository.checkFarmerDeleteEligibility(
       tenantId: _activeTenantId,
       farmerId: farmerId,
     );
-    notifyListeners();
+  }
+
+  String? deleteFarmer(String farmerId) {
+    if (_activeTenantId.isEmpty) return strings.invalidInputError;
+    try {
+      repository.deleteFarmer(
+        tenantId: _activeTenantId,
+        farmerId: farmerId,
+      );
+      notifyListeners();
+      return null;
+    } on StateError catch (e) {
+      return e.message;
+    }
   }
 
   bool recordPayment({
@@ -2098,6 +2193,43 @@ class AppState extends ChangeNotifier {
         activeManagerId: activeManager?.id,
       );
       _selectedCycleIdOverride = null;
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Allows Super Admin to turn WhatsApp / SMS Festival Msg ON or OFF and
+  /// set per-dairy delay seconds between messages.
+  bool updateTenantFestivalAccess({
+    required String tenantId,
+    bool? whatsappFestivalEnabled,
+    int? whatsappFestivalDelaySeconds,
+    bool? smsFestivalEnabled,
+    int? smsFestivalDelaySeconds,
+  }) {
+    final tenant = tenants.where((t) => t.id == tenantId).firstOrNull;
+    if (tenant == null) return false;
+    final owner = tenant.ownerName.isNotEmpty
+        ? tenant.ownerName
+        : (_snapshot.managers
+                .where((m) => !m.isDeleted && m.tenantId == tenantId)
+                .firstOrNull
+                ?.fullName ??
+            tenant.name);
+    final phone = tenant.phone.isNotEmpty ? tenant.phone : '9800000000';
+    try {
+      repository.updateTenantSettings(
+        tenantId: tenantId,
+        ownerOrManagerName: owner,
+        contactNo: phone,
+        musterFrequency: tenant.musterFrequency,
+        whatsappFestivalEnabled: whatsappFestivalEnabled,
+        whatsappFestivalDelaySeconds: whatsappFestivalDelaySeconds,
+        smsFestivalEnabled: smsFestivalEnabled,
+        smsFestivalDelaySeconds: smsFestivalDelaySeconds,
+      );
       notifyListeners();
       return true;
     } catch (_) {

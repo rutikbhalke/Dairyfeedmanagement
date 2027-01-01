@@ -3,6 +3,7 @@ import 'package:dairy_feed_saas/models/feed_models.dart';
 import 'package:dairy_feed_saas/models/muster_models.dart';
 import 'package:dairy_feed_saas/models/tenant_models.dart';
 import 'package:dairy_feed_saas/repositories/in_memory_dairy_repository.dart';
+import 'package:dairy_feed_saas/screens/dairy_tenant_detail_screen.dart';
 import 'package:dairy_feed_saas/screens/manager_settings_screen.dart';
 import 'package:dairy_feed_saas/services/auth_service.dart';
 import 'package:dairy_feed_saas/services/preferences_service.dart';
@@ -196,7 +197,7 @@ void main() {
       expect((await s.appState.verifyCurrentLoginPassword(AppAuthCredentials.adminPassword)).error, isNull);
     });
 
-    test('clearAllTenantData wipes only target tenant business data and creates 1 fresh active cycle', () async {
+    test('clearAllTenantData is blocked for manager and works only for Super Admin', () async {
       final s = _seed();
       await s.appState.loadPreferences();
       await s.appState.login(
@@ -205,15 +206,29 @@ void main() {
         password: 'secret123',
       );
 
-      await s.appState.clearAllActiveTenantData();
+      // Manager must be blocked even at AppState level.
+      await expectLater(
+        () => s.appState.clearAllTenantData(s.primary.id),
+        throwsStateError,
+      );
+      expect(s.appState.tenantFarmers, hasLength(1));
+
+      // Super Admin clears only target dairy business data.
+      await s.appState.logout();
+      await s.appState.login(
+        role: UserRole.superAdmin,
+        email: AppAuthCredentials.adminEmail,
+        password: AppAuthCredentials.adminPassword,
+      );
+      await s.appState.clearAllTenantData(s.primary.id);
 
       // Primary business data wiped completely
-      expect(s.appState.tenantFarmers, isEmpty);
-      expect(s.appState.tenantFeeds, isEmpty);
+      expect(s.repo.snapshot.farmers.where((f) => f.tenantId == s.primary.id), isEmpty);
+      expect(s.repo.snapshot.feedItems.where((f) => f.tenantId == s.primary.id), isEmpty);
       expect(s.repo.snapshot.feedIssues.where((i) => i.tenantId == s.primary.id), isEmpty);
       expect(s.repo.snapshot.restockEntries.where((r) => r.tenantId == s.primary.id), isEmpty);
       expect(s.repo.snapshot.payments.where((p) => p.tenantId == s.primary.id), isEmpty);
-      expect(s.appState.tenantSettlementRecords, isEmpty);
+      expect(s.repo.snapshot.settlementRecords.where((r) => r.tenantId == s.primary.id), isEmpty);
       final primaryCycles = s.repo.snapshot.musterCycles
           .where((c) => c.tenantId == s.primary.id)
           .toList();
@@ -221,13 +236,13 @@ void main() {
       expect(primaryCycles.first.status, MusterStatus.active);
 
       // Tenant profile, manager login & OTHER tenant stay 100% intact
-      expect(s.appState.activeTenant?.id, s.primary.id);
+      expect(s.repo.snapshot.tenants.any((t) => t.id == s.primary.id), isTrue);
       expect(s.appState.session.isAuthenticated, isTrue);
       expect(s.repo.snapshot.managers.where((m) => m.tenantId == s.primary.id), hasLength(1));
       expect(s.repo.snapshot.farmers.where((f) => f.tenantId == s.other.id), hasLength(1));
     });
 
-    testWidgets('Settings bottom Clear All Data enforces password + confirmation on 360x800 (EN & MR)', (tester) async {
+    testWidgets('Dairy Manager Settings does NOT expose Clear All Data', (tester) async {
       tester.view.physicalSize = const Size(360, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -252,58 +267,105 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Scroll to very bottom of Settings
+      // Scroll all the way down in Manager Settings to confirm removal
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -3000));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('settings_clear_all_data_btn')), findsNothing);
+      expect(find.text('Clear All Data'), findsNothing);
+      expect(find.text('सर्व डेटा साफ करा'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Super Admin Dairy Detail Clear All Data enforces password + confirmation (EN & MR)', (tester) async {
+      tester.view.physicalSize = const Size(320, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final s = _seed();
+      await s.appState.loadPreferences();
+      await s.appState.login(
+        role: UserRole.superAdmin,
+        email: AppAuthCredentials.adminEmail,
+        password: AppAuthCredentials.adminPassword,
+      );
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: s.appState,
+          child: Consumer<AppState>(
+            builder: (_, state, _) => MaterialApp(
+              theme: AppTheme.lightTheme(state.themePreset),
+              home: DairyTenantDetailScreen(
+                tenantId: s.primary.id,
+                onOpenedTenantAsManager: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Scroll to Clear All Data inside Super Admin Dairy Detail
       await tester.scrollUntilVisible(
-        find.byKey(const Key('settings_clear_all_data_btn')),
-        350,
+        find.byKey(const Key('admin_clear_all_data_btn')),
+        300,
         scrollable: find.byType(Scrollable).first,
       );
-      await tester.ensureVisible(find.byKey(const Key('settings_clear_all_data_btn')));
+      await tester.ensureVisible(find.byKey(const Key('admin_clear_all_data_btn')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('settings_clear_all_data_btn')));
+      await tester.tap(find.byKey(const Key('admin_clear_all_data_btn')));
       await tester.pumpAndSettle();
 
       // 1) Empty password blocked
       await tester.tap(find.byKey(const Key('clear_data_verify_btn')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('clear_data_password_error')), findsOneWidget);
-      expect(s.appState.tenantFarmers, hasLength(1));
+      expect(s.repo.snapshot.farmers.where((f) => f.tenantId == s.primary.id), hasLength(1));
 
       // 2) Wrong password blocked
       await tester.enterText(find.byKey(const Key('clear_data_password_field')), 'wrongpass');
       await tester.tap(find.byKey(const Key('clear_data_verify_btn')));
       await tester.pumpAndSettle();
       expect(find.textContaining('Incorrect password'), findsOneWidget);
-      expect(s.appState.tenantFarmers, hasLength(1));
+      expect(s.repo.snapshot.farmers.where((f) => f.tenantId == s.primary.id), hasLength(1));
 
-      // 3) Correct password opens Step 2 Confirmation -> Cancel keeps all data
-      await tester.enterText(find.byKey(const Key('clear_data_password_field')), 'secret123');
+      // 3) Correct Super Admin password opens Step 2 Confirmation -> Cancel keeps all data
+      await tester.enterText(
+        find.byKey(const Key('clear_data_password_field')),
+        AppAuthCredentials.adminPassword,
+      );
       await tester.tap(find.byKey(const Key('clear_data_verify_btn')));
       await tester.pumpAndSettle();
       expect(find.text('Delete All Data?'), findsOneWidget);
       await tester.tap(find.byKey(const Key('clear_data_cancel_confirm_btn')));
       await tester.pumpAndSettle();
-      expect(s.appState.tenantFarmers, hasLength(1));
-      expect(s.appState.tenantFeeds, hasLength(1));
+      expect(s.repo.snapshot.farmers.where((f) => f.tenantId == s.primary.id), hasLength(1));
+      expect(s.repo.snapshot.feedItems.where((f) => f.tenantId == s.primary.id), hasLength(1));
 
-      // 4) Switch to Marathi, verify password + confirm Delete All Data clears everything
+      // 4) Switch to Marathi on 320x640, verify password + confirm Delete All Data clears ONLY target dairy
       await s.appState.toggleLanguage();
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byKey(const Key('settings_clear_all_data_btn')));
+      await tester.ensureVisible(find.byKey(const Key('admin_clear_all_data_btn')));
       await tester.pumpAndSettle();
       expect(find.text('सर्व डेटा साफ करा'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('settings_clear_all_data_btn')));
+      await tester.tap(find.byKey(const Key('admin_clear_all_data_btn')));
       await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const Key('clear_data_password_field')), 'secret123');
+      await tester.enterText(
+        find.byKey(const Key('clear_data_password_field')),
+        AppAuthCredentials.adminPassword,
+      );
       await tester.tap(find.byKey(const Key('clear_data_verify_btn')));
       await tester.pumpAndSettle();
       expect(find.text('सर्व डेटा डिलीट करायचा का?'), findsOneWidget);
       await tester.tap(find.byKey(const Key('clear_data_confirm_delete_btn')));
       await tester.pumpAndSettle();
 
-      expect(s.appState.tenantFarmers, isEmpty);
-      expect(s.appState.tenantFeeds, isEmpty);
-      expect(s.appState.tenantSettlementRecords, isEmpty);
+      expect(s.repo.snapshot.farmers.where((f) => f.tenantId == s.primary.id), isEmpty);
+      expect(s.repo.snapshot.feedItems.where((f) => f.tenantId == s.primary.id), isEmpty);
+      expect(s.repo.snapshot.settlementRecords.where((r) => r.tenantId == s.primary.id), isEmpty);
+      expect(s.repo.snapshot.farmers.where((f) => f.tenantId == s.other.id), hasLength(1));
       expect(s.appState.session.isAuthenticated, isTrue);
       expect(tester.takeException(), isNull);
     });

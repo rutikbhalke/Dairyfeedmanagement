@@ -374,6 +374,12 @@ class _IssueFeedDialogState extends State<_IssueFeedDialog> {
                   );
                 }
               }
+              if (waDirectSent) {
+                appState.markFeedIssueMessageSent(
+                  issueId: entry.id,
+                  whatsappSent: true,
+                );
+              }
 
               if (smsMode == SmsSendMode.direct) {
                 messenger
@@ -401,6 +407,12 @@ class _IssueFeedDialogState extends State<_IssueFeedDialog> {
                   );
                 }
               }
+              if (smsDirectSent) {
+                appState.markFeedIssueMessageSent(
+                  issueId: entry.id,
+                  smsSent: true,
+                );
+              }
 
               final waNeedsLaunch =
                   waMode == WhatsAppSendMode.direct && !waDirectSent;
@@ -421,6 +433,12 @@ class _IssueFeedDialogState extends State<_IssueFeedDialog> {
                     message: receiptText,
                     phoneNumber: farmer.phone,
                   );
+                  if (launched) {
+                    appState.markFeedIssueMessageSent(
+                      issueId: entry.id,
+                      whatsappSent: true,
+                    );
+                  }
                   messenger
                     ..clearSnackBars()
                     ..showSnackBar(
@@ -437,6 +455,12 @@ class _IssueFeedDialogState extends State<_IssueFeedDialog> {
                     message: smsReceiptText,
                     phoneNumber: farmer.phone,
                   );
+                  if (launched) {
+                    appState.markFeedIssueMessageSent(
+                      issueId: entry.id,
+                      smsSent: true,
+                    );
+                  }
                   messenger
                     ..clearSnackBars()
                     ..showSnackBar(
@@ -551,6 +575,12 @@ class _IssueFeedDialogState extends State<_IssueFeedDialog> {
                                 message: smsReceiptText,
                                 phoneNumber: farmer.phone,
                               );
+                              if (launched) {
+                                appState.markFeedIssueMessageSent(
+                                  issueId: entry.id,
+                                  smsSent: true,
+                                );
+                              }
                               messenger
                                 ..hideCurrentSnackBar()
                                 ..showSnackBar(
@@ -576,6 +606,12 @@ class _IssueFeedDialogState extends State<_IssueFeedDialog> {
                                 message: receiptText,
                                 phoneNumber: farmer.phone,
                               );
+                              if (launched) {
+                                appState.markFeedIssueMessageSent(
+                                  issueId: entry.id,
+                                  whatsappSent: true,
+                                );
+                              }
                               messenger
                                 ..hideCurrentSnackBar()
                                 ..showSnackBar(

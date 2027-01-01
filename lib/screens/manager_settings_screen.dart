@@ -327,132 +327,6 @@ class _ManagerSettingsScreenState extends State<ManagerSettingsScreen>
       );
   }
 
-  Future<void> _startClearAllDataFlow(AppState appState) async {
-    final isMr = appState.language == AppLanguage.marathi;
-    final passwordVerified = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _ClearDataPasswordDialog(
-        appState: appState,
-        isMr: isMr,
-      ),
-    );
-    if (passwordVerified != true || !mounted) return;
-
-    final confirmed = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogCtx) {
-        final scheme = Theme.of(dialogCtx).colorScheme;
-        return AlertDialog(
-          icon: Icon(Icons.delete_forever_rounded, color: scheme.error, size: 36),
-          title: Text(
-            isMr ? 'सर्व डेटा डिलीट करायचा का?' : 'Delete All Data?',
-            textAlign: TextAlign.center,
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-              Text(
-                isMr
-                    ? 'यामुळे या डेअरीमधील खालील सर्व डेटा कायमचा डिलीट होईल:'
-                    : 'This will permanently delete all of the following data for this dairy:',
-                style: Theme.of(dialogCtx).textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                isMr
-                    ? '• सर्व सभासद व त्यांची खाती\n• सर्व पशुखाद्य साठा व रीस्टॉक नोंदी\n• सर्व खाद्य वाटप, पेमेंट्स आणि जमा\n• सर्व जुनी मस्टर्स व सेटल अहवाल'
-                    : '• All members and their accounts\n• All feed stock and restock entries\n• All feed issues and payments\n• All old musters and settled reports',
-                style: Theme.of(dialogCtx).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 10),
-              Container(
-                padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(
-                  color: scheme.errorContainer.withValues(alpha: 0.5),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  isMr
-                      ? 'डेअरी नाव, लायसन्स आणि तुमचे लॉगिन सुरक्षित राहील. डिलीट करण्यापूर्वी बॅकअप घेण्याची शिफारस करतो. ही क्रिया परत फिरवता येणार नाही.'
-                      : 'Your dairy profile, license, and login account will remain intact. We recommend taking a backup first. This action cannot be undone.',
-                  style: Theme.of(dialogCtx).textTheme.labelSmall?.copyWith(
-                        color: scheme.onErrorContainer,
-                        fontWeight: FontWeight.w600,
-                      ),
-                ),
-              ),
-            ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              key: const Key('clear_data_cancel_confirm_btn'),
-              onPressed: () => Navigator.of(dialogCtx).pop(false),
-              child: Text(isMr ? 'रद्द करा' : 'Cancel'),
-            ),
-            FilledButton.icon(
-              key: const Key('clear_data_confirm_delete_btn'),
-              style: FilledButton.styleFrom(
-                backgroundColor: scheme.error,
-                foregroundColor: scheme.onError,
-              ),
-              onPressed: () => Navigator.of(dialogCtx).pop(true),
-              icon: const Icon(Icons.delete_forever_rounded, size: 18),
-              label: Text(isMr ? 'होय, डिलीट करा' : 'Delete All Data'),
-            ),
-          ],
-        );
-      },
-    );
-    if (confirmed != true || !mounted) return;
-
-    try {
-      await appState.clearAllActiveTenantData();
-      if (!mounted) return;
-      final messenger = ScaffoldMessenger.of(context);
-      Navigator.of(context).popUntil((route) => route.isFirst);
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              isMr
-                  ? 'सर्व डेअरी डेटा यशस्वीरित्या डिलीट केला.'
-                  : 'All dairy data cleared successfully.',
-            ),
-          ),
-        );
-    } catch (e) {
-      if (!mounted) return;
-      final msg = e.toString();
-      final isPermDenied = msg.contains('permission-denied') ||
-          msg.contains('Missing or insufficient permissions');
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            backgroundColor: Theme.of(context).colorScheme.error,
-            duration: const Duration(seconds: 6),
-            content: Text(
-              isPermDenied
-                  ? (isMr
-                      ? 'Firebase नियम (firestore.rules) अपडेट नाहीत. कृपया Firebase Console मध्ये नवीन firestore.rules Publish करा.'
-                      : 'Firestore permission denied. Please publish the updated firestore.rules in Firebase Console.')
-                  : (isMr
-                      ? 'डेटा डिलीट करताना त्रुटी आली: $msg'
-                      : 'Failed to clear data. Please try again.'),
-            ),
-          ),
-        );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final appState = context.watch<AppState>();
@@ -822,6 +696,7 @@ class _ManagerSettingsScreenState extends State<ManagerSettingsScreen>
                       _WhatsAppSendModeCard(
                         selectedMode: _selectedWhatsAppSendMode,
                         permissionReady: _waAutoSendReady,
+                        festivalEnabled: appState.isWhatsAppFestivalEnabled,
                         strings: strings,
                         onChanged: (mode) {
                           setState(() => _selectedWhatsAppSendMode = mode);
@@ -839,6 +714,7 @@ class _ManagerSettingsScreenState extends State<ManagerSettingsScreen>
                       _SmsSendModeCard(
                         selectedMode: _selectedSmsSendMode,
                         permissionReady: _smsPermReady,
+                        festivalEnabled: appState.isSmsFestivalEnabled,
                         strings: strings,
                         onChanged: (mode) {
                           setState(() => _selectedSmsSendMode = mode);
@@ -1270,206 +1146,10 @@ class _ManagerSettingsScreenState extends State<ManagerSettingsScreen>
                 ),
               ),
             ),
-            if (widget.showDairySettings && tenant != null) ...[
-              const SizedBox(height: 16),
-              Card(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(
-                    color: scheme.error.withValues(alpha: 0.45),
-                  ),
-                ),
-                child: ListTile(
-                  key: const Key('settings_clear_all_data_btn'),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 6,
-                  ),
-                  leading: Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: scheme.errorContainer,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      Icons.delete_forever_rounded,
-                      size: 20,
-                      color: scheme.error,
-                    ),
-                  ),
-                  title: Text(
-                    appState.language == AppLanguage.marathi
-                        ? 'सर्व डेटा साफ करा'
-                        : 'Clear All Data',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: scheme.error,
-                    ),
-                  ),
-                  subtitle: Text(
-                    appState.language == AppLanguage.marathi
-                        ? 'सर्व सभासद, साठा, बिले, पेमेंट्स व अहवाल डिलीट करा'
-                        : 'Delete all members, stock, bills, payments & reports',
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                  ),
-                  trailing: Icon(
-                    Icons.chevron_right_rounded,
-                    color: scheme.error,
-                  ),
-                  onTap: () => _startClearAllDataFlow(appState),
-                ),
-              ),
-            ],
             const SizedBox(height: 12),
           ],
         ),
       ),
-    );
-  }
-}
-
-class _ClearDataPasswordDialog extends StatefulWidget {
-  const _ClearDataPasswordDialog({
-    required this.appState,
-    required this.isMr,
-  });
-
-  final AppState appState;
-  final bool isMr;
-
-  @override
-  State<_ClearDataPasswordDialog> createState() =>
-      _ClearDataPasswordDialogState();
-}
-
-class _ClearDataPasswordDialogState extends State<_ClearDataPasswordDialog> {
-  final _passwordController = TextEditingController();
-  bool _obscure = true;
-  bool _verifying = false;
-  String? _error;
-
-  @override
-  void dispose() {
-    _passwordController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    final pwd = _passwordController.text;
-    if (pwd.isEmpty) {
-      setState(() {
-        _error = widget.isMr
-            ? 'कृपया लॉगिन पासवर्ड टाका.'
-            : 'Please enter your login password.';
-      });
-      return;
-    }
-    setState(() {
-      _verifying = true;
-      _error = null;
-    });
-    final res = await widget.appState.verifyCurrentLoginPassword(pwd);
-    if (!mounted) return;
-    if (res.error != null) {
-      setState(() {
-        _verifying = false;
-        _error = res.error == LoginError.invalidCredentials
-            ? (widget.isMr
-                ? 'चुकीचा पासवर्ड. कृपया बरोबर लॉगिन पासवर्ड टाका.'
-                : 'Incorrect password. Please enter your login password.')
-            : (widget.isMr
-                ? 'पासवर्ड तपासता आला नाही. पुन्हा प्रयत्न करा.'
-                : 'Could not verify password. Please try again.');
-      });
-      return;
-    }
-    Navigator.of(context).pop(true);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final isMr = widget.isMr;
-    return AlertDialog(
-      icon: Icon(Icons.lock_person_rounded, color: scheme.error, size: 32),
-      title: Text(
-        isMr ? 'लॉगिन पासवर्ड तपासा' : 'Verify Login Password',
-        textAlign: TextAlign.center,
-      ),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-          Text(
-            isMr
-                ? 'सर्व डेटा साफ करण्यापूर्वी सुरक्षिततेसाठी तुमचा लॉगिन पासवर्ड टाका.'
-                : 'For security, enter your login password before clearing all dairy data.',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            key: const Key('clear_data_password_field'),
-            controller: _passwordController,
-            obscureText: _obscure,
-            autofocus: true,
-            enabled: !_verifying,
-            decoration: InputDecoration(
-              labelText: isMr ? 'लॉगिन पासवर्ड' : 'Login Password',
-              prefixIcon: const Icon(Icons.lock_outline_rounded, size: 20),
-              suffixIcon: IconButton(
-                onPressed: () => setState(() => _obscure = !_obscure),
-                icon: Icon(
-                  _obscure
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
-                  size: 20,
-                ),
-              ),
-              isDense: true,
-            ),
-            onSubmitted: (_) => _verifying ? null : _submit(),
-          ),
-          if (_error != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              _error!,
-              key: const Key('clear_data_password_error'),
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: scheme.error,
-                    fontWeight: FontWeight.w700,
-                  ),
-            ),
-          ],
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: _verifying ? null : () => Navigator.of(context).pop(false),
-          child: Text(isMr ? 'रद्द करा' : 'Cancel'),
-        ),
-        FilledButton(
-          key: const Key('clear_data_verify_btn'),
-          style: FilledButton.styleFrom(
-            backgroundColor: scheme.error,
-            foregroundColor: scheme.onError,
-          ),
-          onPressed: _verifying ? null : _submit,
-          child: _verifying
-              ? SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: scheme.onError,
-                  ),
-                )
-              : Text(isMr ? 'तपासा' : 'Verify'),
-        ),
-      ],
     );
   }
 }
@@ -2259,6 +1939,7 @@ class _WhatsAppSendModeCard extends StatelessWidget {
   const _WhatsAppSendModeCard({
     required this.selectedMode,
     required this.permissionReady,
+    required this.festivalEnabled,
     required this.strings,
     required this.onChanged,
     required this.onEnablePermission,
@@ -2267,6 +1948,7 @@ class _WhatsAppSendModeCard extends StatelessWidget {
 
   final WhatsAppSendMode selectedMode;
   final bool permissionReady;
+  final bool festivalEnabled;
   final AppStrings strings;
   final ValueChanged<WhatsAppSendMode> onChanged;
   final VoidCallback onEnablePermission;
@@ -2338,7 +2020,7 @@ class _WhatsAppSendModeCard extends StatelessWidget {
                   opacity: anim,
                   child: ScaleTransition(scale: anim, child: child),
                 ),
-                child: selectedMode == WhatsAppSendMode.direct
+                child: (selectedMode == WhatsAppSendMode.direct && festivalEnabled)
                     ? Padding(
                         key: const ValueKey('wa_festival_btn_visible'),
                         padding: const EdgeInsets.only(left: 8),
@@ -2477,6 +2159,7 @@ class _SmsSendModeCard extends StatelessWidget {
   const _SmsSendModeCard({
     required this.selectedMode,
     required this.permissionReady,
+    required this.festivalEnabled,
     required this.strings,
     required this.onChanged,
     required this.onEnablePermission,
@@ -2485,6 +2168,7 @@ class _SmsSendModeCard extends StatelessWidget {
 
   final SmsSendMode selectedMode;
   final bool permissionReady;
+  final bool festivalEnabled;
   final AppStrings strings;
   final ValueChanged<SmsSendMode> onChanged;
   final VoidCallback onEnablePermission;
@@ -2556,7 +2240,7 @@ class _SmsSendModeCard extends StatelessWidget {
                   opacity: anim,
                   child: ScaleTransition(scale: anim, child: child),
                 ),
-                child: selectedMode == SmsSendMode.direct
+                child: (selectedMode == SmsSendMode.direct && festivalEnabled)
                     ? Padding(
                         key: const ValueKey('sms_festival_btn_visible'),
                         padding: const EdgeInsets.only(left: 8),

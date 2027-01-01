@@ -217,21 +217,77 @@ class _MusterBillingScreenState extends State<MusterBillingScreen> {
     List<_MemberCuttingData> members,
     MusterCuttingMode cuttingMode,
   ) {
-    if (_lastPeriodKey == periodKey) return;
-    _lastPeriodKey = periodKey;
-    _cutValueByFarmer.clear();
-    _selectedIssueCutsByFarmer.clear();
+    final isMoney = cuttingMode == MusterCuttingMode.moneyWise;
+    if (_lastPeriodKey != periodKey) {
+      _lastPeriodKey = periodKey;
+      _cutValueByFarmer.clear();
+      _selectedIssueCutsByFarmer.clear();
+      for (final m in members) {
+        final def = isMoney ? m.totalAmount : m.totalBags;
+        _cutValueByFarmer[m.farmer.id] = def;
+        final ctrl = _inputControllers.putIfAbsent(
+          m.farmer.id,
+          () => TextEditingController(),
+        );
+        final formatted = _formatEditable(def, isMoney: isMoney);
+        if (ctrl.text != formatted) {
+          ctrl.text = formatted;
+        }
+      }
+      return;
+    }
+
+    // Reconcile existing member inputs whenever issues are added or deleted
+    // within the same period so stale deleted issue IDs or values above the
+    // updated max bags/amount never remain in the editable text fields.
+    final activeIds = {for (final m in members) m.farmer.id};
+    _cutValueByFarmer.removeWhere((id, _) => !activeIds.contains(id));
+    _selectedIssueCutsByFarmer.removeWhere((id, _) => !activeIds.contains(id));
     for (final m in members) {
-      final def = cuttingMode == MusterCuttingMode.bagWise
-          ? m.totalBags
-          : m.totalAmount;
-      _cutValueByFarmer[m.farmer.id] = def;
-      _inputControllers
-          .putIfAbsent(m.farmer.id, () => TextEditingController())
-          .text = _formatEditable(
-        def,
-        isMoney: cuttingMode == MusterCuttingMode.moneyWise,
-      );
+      final id = m.farmer.id;
+      final maxVal = isMoney ? m.totalAmount : m.totalBags;
+      final liveIssueIds = {for (final e in m.unsettledEntries) e.id};
+      final explicit = _selectedIssueCutsByFarmer[id];
+      if (explicit != null) {
+        final pruned = <String, double>{
+          for (final e in m.unsettledEntries)
+            if ((explicit[e.id] ?? 0.0) > 0.001)
+              e.id: (explicit[e.id]!).clamp(0.0, e.remainingUnsettledQty),
+        };
+        if (pruned.length != explicit.length ||
+            explicit.keys.any((k) => !liveIssueIds.contains(k))) {
+          if (pruned.isEmpty) {
+            _selectedIssueCutsByFarmer.remove(id);
+          } else {
+            _selectedIssueCutsByFarmer[id] = pruned;
+          }
+          final nextVal = isMoney
+              ? _costForExplicitCuts(m.unsettledEntries, pruned)
+              : _qtyForExplicitCuts(m.unsettledEntries, pruned);
+          _cutValueByFarmer[id] = nextVal;
+          final ctrl = _inputControllers.putIfAbsent(
+            id,
+            () => TextEditingController(),
+          );
+          final formatted = _formatEditable(nextVal, isMoney: isMoney);
+          if (ctrl.text != formatted) {
+            ctrl.text = formatted;
+          }
+          continue;
+        }
+      }
+      final existingVal = _cutValueByFarmer[id];
+      if (existingVal == null || existingVal > maxVal + 0.001) {
+        _cutValueByFarmer[id] = maxVal;
+        final ctrl = _inputControllers.putIfAbsent(
+          id,
+          () => TextEditingController(),
+        );
+        final formatted = _formatEditable(maxVal, isMoney: isMoney);
+        if (ctrl.text != formatted) {
+          ctrl.text = formatted;
+        }
+      }
     }
   }
 

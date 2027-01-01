@@ -773,6 +773,136 @@ class InMemoryDairyRepository implements DairyRepository {
   }
 
   @override
+  void markFeedIssueMessageSent({
+    required String tenantId,
+    required String issueId,
+    bool? whatsappSent,
+    bool? smsSent,
+  }) {
+    _snapshot = _snapshot.copyWith(
+      feedIssues: _snapshot.feedIssues.map((entry) {
+        if (entry.tenantId == tenantId && entry.id == issueId) {
+          return entry.copyWith(
+            whatsappSent:
+                whatsappSent == true ? true : entry.whatsappSent,
+            smsSent: smsSent == true ? true : entry.smsSent,
+          );
+        }
+        return entry;
+      }).toList(),
+    );
+  }
+
+  @override
+  FeedIssueEntry deleteFeedIssue({
+    required String tenantId,
+    required String issueId,
+  }) {
+    final target = _snapshot.feedIssues.cast<FeedIssueEntry?>().firstWhere(
+          (e) => e?.tenantId == tenantId && e?.id == issueId,
+          orElse: () => null,
+        );
+    if (target == null) {
+      throw ArgumentError('Feed issue entry not found for tenant');
+    }
+
+    final charges = target.rateBreakdown.isNotEmpty
+        ? target.rateBreakdown
+        : <FeedLotCharge>[
+            FeedLotCharge(
+              lotId: '${target.feedItemId}_restored_${target.id}',
+              quantity: target.quantity,
+              unitPrice: target.unitPrice,
+            ),
+          ];
+
+    final now = _clockProvider();
+    final updatedFeeds = _snapshot.feedItems.map((item) {
+      if (item.id != target.feedItemId ||
+          item.tenantId != tenantId ||
+          item.isDeleted) {
+        return item;
+      }
+
+      // Restore exact FIFO lots (re-inserting depleted lots strictly ahead
+      // of surviving newer lots so oldest-rate stock is consumed first again).
+      final restoredLots = List<FeedStockLot>.from(item.effectiveStockLots);
+      final survivingFirstDate = restoredLots.isNotEmpty
+          ? restoredLots
+              .map((l) => l.receivedDate)
+              .reduce((a, b) => a.isBefore(b) ? a : b)
+          : target.issuedDate;
+      var depletedIdx = 0;
+      final missingLots = <FeedStockLot>[];
+      for (final charge in charges) {
+        if (charge.quantity <= 1e-6) continue;
+        final existingIdx = restoredLots.indexWhere(
+          (l) =>
+              l.id == charge.lotId &&
+              (l.unitPrice - charge.unitPrice).abs() < 0.001,
+        );
+        if (existingIdx >= 0) {
+          final existing = restoredLots[existingIdx];
+          final nextRem = existing.remainingQty + charge.quantity;
+          restoredLots[existingIdx] = existing.copyWith(
+            initialQty: math.max(existing.initialQty, nextRem),
+            remainingQty: nextRem,
+          );
+        } else {
+          // Strict FIFO guarantee: any lot fully depleted by this issue must
+          // be older than (or equal to) surviving lots. Offset backward in
+          // original breakdown order so multi-lot order is preserved too.
+          final offsetMs = charges.length - depletedIdx;
+          depletedIdx += 1;
+          missingLots.add(
+            FeedStockLot(
+              id: charge.lotId,
+              unitPrice: charge.unitPrice,
+              initialQty: charge.quantity,
+              remainingQty: charge.quantity,
+              receivedDate: survivingFirstDate.subtract(
+                Duration(milliseconds: offsetMs),
+              ),
+              note: 'Restored',
+            ),
+          );
+        }
+      }
+      restoredLots
+        ..insertAll(0, missingLots)
+        ..sort((a, b) {
+          final cmp = a.receivedDate.compareTo(b.receivedDate);
+          return cmp != 0 ? cmp : a.id.compareTo(b.id);
+        });
+
+      final newStock = restoredLots.fold<double>(
+        0.0,
+        (sum, lot) => sum + lot.remainingQty,
+      );
+      final nextActiveRate = restoredLots.isNotEmpty
+          ? restoredLots.first.unitPrice
+          : target.unitPrice;
+      final nextMax = math.max(item.effectiveStockCapacity, newStock);
+
+      return item.copyWith(
+        stockQty: newStock < 1e-6 ? 0.0 : newStock,
+        unitPrice: nextActiveRate,
+        stockLots: restoredLots,
+        maxStockQty: nextMax,
+        updatedAt: now,
+      );
+    }).toList();
+
+    _snapshot = _snapshot.copyWith(
+      feedItems: updatedFeeds,
+      feedIssues: _snapshot.feedIssues
+          .where((e) => !(e.tenantId == tenantId && e.id == issueId))
+          .toList(),
+    );
+    return target;
+  }
+
+  @override
   FarmerAccount addFarmer({
     required String tenantId,
     required String name,
@@ -857,20 +987,65 @@ class InMemoryDairyRepository implements DairyRepository {
   }
 
   @override
+  MemberDeleteEligibility checkFarmerDeleteEligibility({
+    required String tenantId,
+    required String farmerId,
+  }) {
+    final memberIssues = _snapshot.feedIssues
+        .where((i) => i.tenantId == tenantId && i.farmerId == farmerId)
+        .toList();
+    final memberPayments = _snapshot.payments
+        .where((p) => p.tenantId == tenantId && p.farmerId == farmerId)
+        .toList();
+    final totalFeed =
+        memberIssues.fold<double>(0.0, (sum, i) => sum + i.totalCost);
+    final totalPaid =
+        memberPayments.fold<double>(0.0, (sum, p) => sum + p.amount);
+    final rawPending = totalFeed - totalPaid;
+    final pendingBalance = rawPending > 0.01 ? rawPending : 0.0;
+    final unsettledBags = memberIssues.fold<double>(
+      0.0,
+      (sum, i) => sum + i.remainingUnsettledQty,
+    );
+    return (
+      canDelete: pendingBalance <= 0.01,
+      pendingBalance: pendingBalance,
+      unsettledBags: unsettledBags > 0.001 ? unsettledBags : 0.0,
+      totalFeed: totalFeed,
+      totalPaid: totalPaid,
+    );
+  }
+
+  @override
   void deleteFarmer({
     required String tenantId,
     required String farmerId,
   }) {
+    final exists = _snapshot.farmers.any(
+      (f) => !f.isDeleted && f.id == farmerId && f.tenantId == tenantId,
+    );
+    if (!exists) {
+      throw StateError('Member not found');
+    }
+    final eligibility = checkFarmerDeleteEligibility(
+      tenantId: tenantId,
+      farmerId: farmerId,
+    );
+    if (!eligibility.canDelete) {
+      throw StateError(
+        'Cannot delete member with pending balance (${eligibility.pendingBalance.toStringAsFixed(2)})',
+      );
+    }
+    // Soft-delete ONLY: preserve the member record (marked isDeleted) and keep
+    // all feed issues, payments, and settlement history intact for audits.
+    final now = _clockProvider();
     _snapshot = _snapshot.copyWith(
-      farmers: _snapshot.farmers
-          .where((f) => !(f.id == farmerId && f.tenantId == tenantId))
-          .toList(),
-      feedIssues: _snapshot.feedIssues
-          .where((i) => !(i.farmerId == farmerId && i.tenantId == tenantId))
-          .toList(),
-      payments: _snapshot.payments
-          .where((p) => !(p.farmerId == farmerId && p.tenantId == tenantId))
-          .toList(),
+      farmers: _snapshot.farmers.map((f) {
+        if (f.id == farmerId && f.tenantId == tenantId) {
+          return f.copyWith(isDeleted: true, deletedAt: now);
+        }
+        return f;
+      }).toList(),
     );
   }
 
@@ -1246,9 +1421,13 @@ class InMemoryDairyRepository implements DairyRepository {
     WhatsAppSendMode? whatsappSendMode,
     String? whatsappWebhookUrl,
     String? whatsappFestivalMessage,
+    bool? whatsappFestivalEnabled,
+    int? whatsappFestivalDelaySeconds,
     SmsSendMode? smsSendMode,
     String? smsWebhookUrl,
     String? smsFestivalMessage,
+    bool? smsFestivalEnabled,
+    int? smsFestivalDelaySeconds,
     String? activeManagerId,
   }) {
     final cleanOwner = ownerOrManagerName.trim();
@@ -1298,12 +1477,21 @@ class InMemoryDairyRepository implements DairyRepository {
         whatsappFestivalMessage: whatsappFestivalMessage != null
             ? whatsappFestivalMessage.trim()
             : t.whatsappFestivalMessage,
+        whatsappFestivalEnabled:
+            whatsappFestivalEnabled ?? t.whatsappFestivalEnabled,
+        whatsappFestivalDelaySeconds: whatsappFestivalDelaySeconds != null
+            ? whatsappFestivalDelaySeconds.clamp(4, 120)
+            : t.whatsappFestivalDelaySeconds,
         smsSendMode: smsSendMode ?? t.smsSendMode,
         smsWebhookUrl:
             smsWebhookUrl != null ? smsWebhookUrl.trim() : t.smsWebhookUrl,
         smsFestivalMessage: smsFestivalMessage != null
             ? smsFestivalMessage.trim()
             : t.smsFestivalMessage,
+        smsFestivalEnabled: smsFestivalEnabled ?? t.smsFestivalEnabled,
+        smsFestivalDelaySeconds: smsFestivalDelaySeconds != null
+            ? smsFestivalDelaySeconds.clamp(2, 120)
+            : t.smsFestivalDelaySeconds,
       );
     }).toList();
 
@@ -1363,9 +1551,6 @@ class InMemoryDairyRepository implements DairyRepository {
     final isMilkBillOnly =
         tenant?.paymentCollectionMode == DairyPaymentCollectionMode.milkBillDeduction;
 
-    final tenantFarmers = _snapshot.farmers
-        .where((f) => !f.isDeleted && f.tenantId == tenantId)
-        .toList();
     final issuesByCycleFarmer = <String, List<FeedIssueEntry>>{};
     for (final issue in _snapshot.feedIssues) {
       if (issue.tenantId != tenantId) continue;
@@ -1382,8 +1567,19 @@ class InMemoryDairyRepository implements DairyRepository {
     final prevClosingMap = targetIndex > 0
         ? orderedCycles[targetIndex - 1].closingCarryForwardByFarmer
         : null;
+    final activeOrWithHistory = _snapshot.farmers.where((f) {
+      if (f.tenantId != tenantId) return false;
+      if (!f.isDeleted) return true;
+      final key = '$musterCycleId::${f.id}';
+      final hasCycleIssues = (issuesByCycleFarmer[key] ?? const []).isNotEmpty;
+      final hasCyclePayments =
+          (paymentsByCycleFarmer[key] ?? const []).isNotEmpty;
+      final hasPrevClosing =
+          prevClosingMap != null && (prevClosingMap[f.id] ?? 0.0).abs() > 0.01;
+      return hasCycleIssues || hasCyclePayments || hasPrevClosing;
+    }).toList();
 
-    return tenantFarmers.map((farmer) {
+    return activeOrWithHistory.map((farmer) {
       var carryForward = 0.0;
       if (prevClosingMap != null) {
         carryForward = prevClosingMap[farmer.id] ?? 0.0;
@@ -1636,7 +1832,7 @@ class InMemoryDairyRepository implements DairyRepository {
         })
         .toList();
     final farmers = _snapshot.farmers
-        .where((f) => !f.isDeleted && f.tenantId == tenantId)
+        .where((f) => f.tenantId == tenantId)
         .map((f) => f.toMap())
         .toList();
     final feedItems = _snapshot.feedItems

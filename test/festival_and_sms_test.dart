@@ -2,16 +2,21 @@ import 'package:dairy_feed_saas/localization/app_strings.dart';
 import 'package:dairy_feed_saas/main.dart';
 import 'package:dairy_feed_saas/models/app_preferences.dart';
 import 'package:dairy_feed_saas/models/feed_models.dart';
+import 'package:dairy_feed_saas/models/muster_models.dart';
 import 'package:dairy_feed_saas/models/tenant_models.dart';
 import 'package:dairy_feed_saas/repositories/in_memory_dairy_repository.dart';
+import 'package:dairy_feed_saas/screens/dairy_tenant_detail_screen.dart';
+import 'package:dairy_feed_saas/screens/manager_settings_screen.dart';
 import 'package:dairy_feed_saas/services/auth_service.dart';
 import 'package:dairy_feed_saas/services/native_messaging_service.dart';
 import 'package:dairy_feed_saas/services/preferences_service.dart';
 import 'package:dairy_feed_saas/services/share_service.dart';
 import 'package:dairy_feed_saas/state/app_state.dart';
+import 'package:dairy_feed_saas/theme/app_theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:provider/provider.dart';
 
 class _MemPrefs implements PreferencesService {
   _MemPrefs(this._session);
@@ -634,6 +639,146 @@ void main() {
       );
       expect(waLaunches, hasLength(1)); // no new external launch during sale
       expect(smsLaunches, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'Super Admin toggles WhatsApp & SMS Festival Msg ON/OFF per dairy and hides buttons in Manager Settings',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final today = DateTime(2026, 12, 30);
+      final repo = InMemoryDairyRepository(clockProvider: () => today);
+      final tenant = repo.createTenant(
+        name: 'Festival Control Dairy',
+        marathiName: 'सण नियंत्रण डेअरी',
+        location: 'Sangamner',
+        phone: '9876543210',
+        initialManagerName: 'Rutik',
+        initialManagerPhone: '9876543210',
+        initialManagerEmail: 'rutik@test.com',
+        initialManagerPassword: 'Password@123',
+      );
+      repo.updateTenantSettings(
+        tenantId: tenant.id,
+        ownerOrManagerName: 'Rutik',
+        contactNo: '9876543210',
+        musterFrequency: MusterFrequency.days15,
+        whatsappSendMode: WhatsAppSendMode.direct,
+        smsSendMode: SmsSendMode.direct,
+      );
+
+      final appState = AppState(
+        repository: repo,
+        preferences: _MemPrefs(
+          UserSession(
+            isAuthenticated: true,
+            loginRole: UserRole.superAdmin,
+            role: UserRole.superAdmin,
+            activeTenantId: tenant.id,
+          ),
+        ),
+        authService: InMemoryAuthService(),
+        clockProvider: () => today,
+      );
+      await appState.loadPreferences();
+
+      expect(appState.isWhatsAppFestivalEnabled, isTrue);
+      expect(appState.isSmsFestivalEnabled, isTrue);
+      expect(tenant.toMap().containsKey('whatsappFestivalEnabled'), isFalse);
+
+      // 1. Open Super Admin DairyTenantDetailScreen and turn WhatsApp Festival OFF
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: appState,
+          child: MaterialApp(
+            theme: AppTheme.lightTheme(),
+            home: DairyTenantDetailScreen(
+              tenantId: tenant.id,
+              onOpenedTenantAsManager: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final waDelay15 = find.byKey(const Key('admin_wa_delay_15s'));
+      await tester.ensureVisible(waDelay15);
+      await tester.pumpAndSettle();
+      await tester.tap(waDelay15);
+      await tester.pumpAndSettle();
+      expect(appState.whatsappFestivalDelaySeconds, 15);
+
+      final smsDelay8 = find.byKey(const Key('admin_sms_delay_8s'));
+      await tester.scrollUntilVisible(
+        smsDelay8,
+        150,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(smsDelay8);
+      await tester.pumpAndSettle();
+      await tester.tap(smsDelay8);
+      await tester.pumpAndSettle();
+      expect(appState.smsFestivalDelaySeconds, 8);
+
+      final waSwitch = find.byKey(Key('admin_toggle_wa_festival_${tenant.id}'));
+      await tester.ensureVisible(waSwitch);
+      await tester.pumpAndSettle();
+      await tester.tap(waSwitch);
+      await tester.pumpAndSettle();
+
+      expect(appState.isWhatsAppFestivalEnabled, isFalse);
+      expect(appState.isSmsFestivalEnabled, isTrue);
+      final updated =
+          repo.snapshot.tenants.firstWhere((t) => t.id == tenant.id);
+      expect(
+        DairyTenant.fromMap(updated.toMap()).whatsappFestivalEnabled,
+        isFalse,
+      );
+      expect(
+        DairyTenant.fromMap(updated.toMap()).whatsappFestivalDelaySeconds,
+        15,
+      );
+      expect(
+        DairyTenant.fromMap(updated.toMap()).smsFestivalEnabled,
+        isTrue,
+      );
+      expect(
+        DairyTenant.fromMap(updated.toMap()).smsFestivalDelaySeconds,
+        8,
+      );
+
+      // 2. Manager Settings hides WhatsApp Festival button while keeping SMS visible
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: appState,
+          child: MaterialApp(
+            theme: AppTheme.lightTheme(),
+            home: const ManagerSettingsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.byKey(const Key('sms_festival_msg_btn')),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('whatsapp_festival_msg_btn')), findsNothing);
+      expect(find.byKey(const Key('sms_festival_msg_btn')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // 3. Turning SMS Festival OFF hides SMS button too
+      appState.updateTenantFestivalAccess(
+        tenantId: tenant.id,
+        smsFestivalEnabled: false,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('sms_festival_msg_btn')), findsNothing);
     },
   );
 }

@@ -406,14 +406,13 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // 1. Dashboard renders bulk KPIs, hero gradient card, feed stock breakdown, and ledger cleanly
-        expect(find.byKey(const Key('dashboard_feed_stock_card')), findsOneWidget);
-        expect(find.text('Available Feed Stock'), findsOneWidget);
-        await tester.scrollUntilVisible(
-          find.text('Recent Feed Ledger'),
-          250,
-          scrollable: find.byType(Scrollable).first,
-        );
+        // 1. Simplified Dashboard renders ONLY the 4 KPI cards (Feed Issued, Payments, Settled, Pending)
+        expect(find.byKey(const Key('dashboard_total_issued_card')), findsOneWidget);
+        expect(find.byKey(const Key('dashboard_payments_card')), findsOneWidget);
+        expect(find.byKey(const Key('dashboard_settled_card')), findsOneWidget);
+        expect(find.byKey(const Key('dashboard_pending_card')), findsOneWidget);
+        expect(find.byKey(const Key('dashboard_feed_stock_card')), findsNothing);
+        expect(find.text('Available Feed Stock'), findsNothing);
         expect(find.text('Recent Feed Ledger'), findsOneWidget);
 
         // 2. Feed Stock: 12 items, low stock summary = 3, history card present, search works, FIFO badge renders

@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 
 import '../localization/formatters.dart';
 import '../models/app_preferences.dart';
-import '../models/feed_models.dart';
 import '../models/report_models.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -179,14 +178,19 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
         );
       }
       if (entry.remainingUnsettledQty > 0.001) {
-        pendingBagItems.add(
-          DashboardBagStatusItem(
-            entry: entry,
-            qty: entry.remainingUnsettledQty,
-            unitRate: rate,
-            amount: entry.remainingUnsettledQty * rate,
-          ),
-        );
+        final farmer = appState.findFarmerById(entry.farmerId);
+        // Soft-deleted members are guaranteed fully paid/settled; never show
+        // their old cash-paid entries as pending bags awaiting payment.
+        if (farmer?.isDeleted != true) {
+          pendingBagItems.add(
+            DashboardBagStatusItem(
+              entry: entry,
+              qty: entry.remainingUnsettledQty,
+              unitRate: rate,
+              amount: entry.remainingUnsettledQty * rate,
+            ),
+          );
+        }
       }
     }
     // Include earlier unsettled bags up to the selected period end date so
@@ -204,6 +208,8 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
       if (periodIssueIds.contains(entry.id)) continue;
       if (entry.issuedDate.isAfter(endCutoff)) continue;
       if (entry.remainingUnsettledQty <= 0.001) continue;
+      final farmer = appState.findFarmerById(entry.farmerId);
+      if (farmer?.isDeleted == true) continue;
       final rate =
           entry.quantity > 0 ? entry.totalCost / entry.quantity : entry.unitPrice;
       pendingBagItems.add(
@@ -499,11 +505,10 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
                 delayMs: 70,
                 child: MetricCard(
                   key: const Key('dashboard_total_issued_card'),
-                  title: strings.totalFeedIssued,
-                  value: AppFormatters.formatInr(issuedTotal),
-                  animatedCurrencyValue: issuedTotal,
-                  subtitle:
-                      '$activeMemberCount ${strings.membersCountLabel} • ${AppFormatters.formatQty(totalPeriodBags)} $bagsWord',
+                  title: isMr ? 'खाद्य वाटप' : 'Feed Issued',
+                  value:
+                      '${AppFormatters.formatQty(totalPeriodBags)} $bagsWord',
+                  subtitle: '$activeMemberCount ${strings.membersCountLabel}',
                   icon: Icons.receipt_long_rounded,
                   accentColor: scheme.primary,
                   onTap: () => showDashboardFeedIssuedDialog(
@@ -520,11 +525,12 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
                 delayMs: 120,
                 child: MetricCard(
                   key: const Key('dashboard_payments_card'),
-                  title: strings.paymentsReceived,
-                  value: AppFormatters.formatInr(totalPaid),
-                  animatedCurrencyValue: totalPaid,
-                  subtitle:
-                      '${AppFormatters.formatQty(paymentBreakdown.totalBags)} ${isMr ? 'बॅग जमा' : 'Bags Paid'}',
+                  title: isMr ? 'एकूण खाद्य रक्कम' : 'Total Feed Payment',
+                  value: AppFormatters.formatInr(issuedTotal),
+                  animatedCurrencyValue: issuedTotal,
+                  subtitle: totalPaid > 0.01
+                      ? '${AppFormatters.formatQty(totalPeriodBags)} $bagsWord • ${isMr ? 'जमा' : 'Paid'} ${AppFormatters.formatInr(totalPaid)}'
+                      : '${AppFormatters.formatQty(totalPeriodBags)} $bagsWord',
                   icon: Icons.payments_rounded,
                   accentColor: scheme.secondary,
                   onTap: () => showDashboardPaymentsDialog(
@@ -533,6 +539,7 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
                     rows: paymentBreakdown.rows,
                     totalBags: paymentBreakdown.totalBags,
                     totalAmount: paymentBreakdown.totalAmount,
+                    issuedEntries: periodIssues,
                   ),
                 ),
               ),
@@ -589,17 +596,6 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
             ),
           ],
         ),
-        if (appState.tenantFeeds.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          EntranceFadeSlide(
-            delayMs: 210,
-            child: _FeedStockBreakdownCard(
-              feeds: appState.tenantFeeds,
-              language: appState.language,
-              onOpenFeedTab: widget.onOpenFeedTab,
-            ),
-          ),
-        ],
         const SizedBox(height: 16),
         EntranceFadeSlide(
           delayMs: 250,
@@ -785,194 +781,6 @@ class _ManagerDashboardScreenState extends State<ManagerDashboardScreen> {
             );
           }),
       ],
-    );
-  }
-}
-
-class _FeedStockBreakdownCard extends StatelessWidget {
-  const _FeedStockBreakdownCard({
-    required this.feeds,
-    required this.language,
-    required this.onOpenFeedTab,
-  });
-
-  final List<FeedItem> feeds;
-  final AppLanguage language;
-  final VoidCallback onOpenFeedTab;
-
-  @override
-  Widget build(BuildContext context) {
-    final appState = context.read<AppState>();
-    final strings = appState.strings;
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final isMr = language == AppLanguage.marathi;
-
-    // Show low-stock items first so urgent restocks stand out immediately.
-    final sorted = List<FeedItem>.from(feeds)
-      ..sort((a, b) {
-        final aLow = a.isLowStock ? 0 : 1;
-        final bLow = b.isLowStock ? 0 : 1;
-        if (aLow != bLow) return aLow.compareTo(bLow);
-        return a.stockQty.compareTo(b.stockQty);
-      });
-    final visible = sorted.take(5).toList();
-    final lowCount = feeds.where((f) => f.isLowStock).length;
-
-    return Card(
-      key: const Key('dashboard_feed_stock_card'),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(7),
-                  decoration: BoxDecoration(
-                    color: scheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    Icons.inventory_2_rounded,
-                    size: 16,
-                    color: scheme.primary,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    isMr ? 'उपलब्ध पशुखाद्य साठा' : 'Available Feed Stock',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                TextButton(
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    minimumSize: Size.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  onPressed: onOpenFeedTab,
-                  child: Text(strings.viewAllDetailsBtn),
-                ),
-              ],
-            ),
-            if (lowCount > 0) ...[
-              const SizedBox(height: 6),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: StatusPill(
-                  text: '$lowCount ${strings.lowStockBadge}',
-                  backgroundColor: scheme.errorContainer,
-                  foregroundColor: scheme.onErrorContainer,
-                ),
-              ),
-            ],
-            const SizedBox(height: 10),
-            for (var i = 0; i < visible.length; i++) ...[
-              Builder(
-                builder: (context) {
-                  final feed = visible[i];
-                  final isLow = feed.isLowStock;
-                  final name = isMr ? feed.nameMr : feed.nameEn;
-                  final unit = strings.feedUnitDisplay(
-                    feed.unit,
-                    feed.unitWeightKg,
-                  );
-                  final ratio = feed.stockFillRatio;
-                  final stockColors = AppTheme.stockStatusColors(
-                    scheme,
-                    isLowStock: isLow,
-                  );
-                  final accent = stockColors.barFill;
-                  final badgeBg = stockColors.badgeBackground;
-                  final badgeFg = stockColors.badgeForeground;
-
-                  return InkWell(
-                    borderRadius: BorderRadius.circular(10),
-                    onTap: onOpenFeedTab,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        vertical: 6,
-                        horizontal: 4,
-                      ),
-                      child: Column(
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodyMedium
-                                          ?.copyWith(
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    Text(
-                                      '$unit • ${AppFormatters.formatInr(feed.activeUnitPrice)}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                        color: scheme.onSurfaceVariant,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 5,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: badgeBg,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  '${AppFormatters.formatQty(feed.stockQty)} ${strings.qtyShortLabel}',
-                                  style: theme.textTheme.labelMedium?.copyWith(
-                                    color: badgeFg,
-                                    fontWeight: FontWeight.w800,
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 5),
-                          AnimatedProgressBar(
-                            progress: ratio,
-                            fillColor: accent,
-                            trackColor: scheme.surfaceContainerHighest,
-                            height: 5,
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-              if (i + 1 < visible.length) const Divider(height: 4),
-            ],
-          ],
-        ),
-      ),
     );
   }
 }

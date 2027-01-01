@@ -531,6 +531,8 @@ class FeedIssueEntry {
     this.deferToNextMuster = false,
     this.settledQty = 0.0,
     this.settledInRecordId,
+    this.whatsappSent = false,
+    this.smsSent = false,
   });
 
   final String id;
@@ -554,6 +556,10 @@ class FeedIssueEntry {
   final bool deferToNextMuster;
   final double settledQty;
   final String? settledInRecordId;
+  final bool whatsappSent;
+  final bool smsSent;
+
+  bool get anyMessageSent => whatsappSent || smsSent;
 
   double get remainingUnsettledQty =>
       (quantity - settledQty).clamp(0.0, quantity);
@@ -570,6 +576,8 @@ class FeedIssueEntry {
     bool? deferToNextMuster,
     double? settledQty,
     String? settledInRecordId,
+    bool? whatsappSent,
+    bool? smsSent,
   }) {
     return FeedIssueEntry(
       id: id,
@@ -593,6 +601,8 @@ class FeedIssueEntry {
       deferToNextMuster: deferToNextMuster ?? this.deferToNextMuster,
       settledQty: settledQty ?? this.settledQty,
       settledInRecordId: settledInRecordId ?? this.settledInRecordId,
+      whatsappSent: whatsappSent ?? this.whatsappSent,
+      smsSent: smsSent ?? this.smsSent,
     );
   }
 
@@ -641,6 +651,8 @@ class FeedIssueEntry {
       if (settledQty > 0.0001) 'settledQty': settledQty,
       if (settledInRecordId != null && settledInRecordId!.isNotEmpty)
         'settledInRecordId': settledInRecordId,
+      if (whatsappSent) 'whatsappSent': true,
+      if (smsSent) 'smsSent': true,
     };
   }
 
@@ -678,6 +690,8 @@ class FeedIssueEntry {
       deferToNextMuster: map['deferToNextMuster'] == true,
       settledQty: parseModelDouble(map['settledQty']),
       settledInRecordId: map['settledInRecordId']?.toString(),
+      whatsappSent: map['whatsappSent'] == true,
+      smsSent: map['smsSent'] == true,
     );
   }
 }

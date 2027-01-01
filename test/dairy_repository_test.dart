@@ -506,6 +506,19 @@ void main() {
       password: 'WrongPassword',
     );
     expect(wrongSecond.error, LoginError.invalidCredentials);
+
+    // Third admin account signs in independently with its own credentials
+    final thirdLogin = await auth.signInSuperAdmin(
+      email: 'rutikbhalke20@gmail.com',
+      password: 'Rutik@47',
+    );
+    expect(thirdLogin.error, isNull);
+
+    final wrongThird = await auth.signInSuperAdmin(
+      email: 'rutikbhalke20@gmail.com',
+      password: 'WrongPassword',
+    );
+    expect(wrongThird.error, LoginError.invalidCredentials);
   });
 
   test('manager email/password creation, update, and round-trip work', () {
@@ -769,21 +782,45 @@ void main() {
       mode: PaymentMode.cash,
     );
 
-    repository.deleteFarmer(tenantId: MockSeedData.sahyadriId, farmerId: m2.id);
+    // Unpaid balance MUST block deleting member.
     expect(
-      repository.snapshot.farmers.any((f) => f.id == m2.id),
-      isFalse,
+      () => repository.deleteFarmer(
+        tenantId: MockSeedData.sahyadriId,
+        farmerId: m2.id,
+      ),
+      throwsStateError,
     );
     expect(
+      repository.snapshot.farmers.any((f) => f.id == m2.id && !f.isDeleted),
+      isTrue,
+    );
+
+    // Pay the remaining ₹2,000 so all bags are paid/settled (total ₹3,000).
+    repository.recordPayment(
+      tenantId: MockSeedData.sahyadriId,
+      musterCycleId: 'mus_s_dec1',
+      farmerId: m2.id,
+      amount: 2000,
+      paymentDate: MockSeedData.referenceToday,
+      mode: PaymentMode.upi,
+    );
+
+    // Soft-delete preserves farmer record (marked isDeleted) and all history.
+    repository.deleteFarmer(tenantId: MockSeedData.sahyadriId, farmerId: m2.id);
+    final deletedM2 =
+        repository.snapshot.farmers.firstWhere((f) => f.id == m2.id);
+    expect(deletedM2.isDeleted, isTrue);
+    expect(deletedM2.deletedAt, isNotNull);
+    expect(
       repository.snapshot.feedIssues.any((i) => i.farmerId == m2.id),
-      isFalse,
+      isTrue,
     );
     expect(
       repository.snapshot.payments.any((p) => p.farmerId == m2.id),
-      isFalse,
+      isTrue,
     );
     expect(
-      repository.snapshot.farmers.any((f) => f.id == m1.id),
+      repository.snapshot.farmers.any((f) => f.id == m1.id && !f.isDeleted),
       isTrue,
     );
   });
@@ -797,6 +834,10 @@ void main() {
       email: 'vaibhavpawase143@gmail.com',
       name: 'Vaibhav Pawase',
     );
+    repository.saveAdminName(
+      email: 'rutikbhalke20@gmail.com',
+      name: 'Rutik Bhalke',
+    );
 
     expect(
       repository.snapshot.adminNames['hasetanmay90@gmail.com'],
@@ -805,6 +846,10 @@ void main() {
     expect(
       repository.snapshot.adminNames['vaibhavpawase143@gmail.com'],
       'Vaibhav Pawase',
+    );
+    expect(
+      repository.snapshot.adminNames['rutikbhalke20@gmail.com'],
+      'Rutik Bhalke',
     );
   });
 

@@ -787,6 +787,69 @@ class ShareService {
     return result.replaceAll('*', '').replaceAll('━━━━━━━━━━━━━━━━━━━━', '--------------------');
   }
 
+  /// Builds a cancellation WhatsApp/SMS message sent when a previously messaged
+  /// feed/bag issue entry is deleted from a member's profile.
+  static String buildFeedIssueDeletedText({
+    required DairyTenant? tenant,
+    required FarmerAccount member,
+    required FeedIssueEntry entry,
+    required double? updatedPendingBalance,
+    required AppLanguage language,
+    required AppStrings strings,
+    bool plainText = false,
+  }) {
+    final isMr = language == AppLanguage.marathi;
+    final dairyName = tenant == null
+        ? strings.appTitle
+        : (isMr ? tenant.marathiName : tenant.name);
+    final memberName = isMr ? member.marathiName : member.name;
+    final feedName = isMr ? entry.feedNameMr : entry.feedNameEn;
+    final unitText = strings.feedUnitDisplay(entry.unit, entry.unitWeightKg);
+    final details = entry.formatRateDetails(
+      unitText,
+      AppFormatters.formatQty,
+      AppFormatters.formatInr,
+      qtyLabel: strings.qtyShortLabel,
+    );
+    final dairyCode = tenant?.dairyCode.trim() ?? '';
+    final dairyHeader =
+        '*$dairyName*${tenant != null && tenant.location.isNotEmpty ? ' (${tenant.location})' : ''}${dairyCode.isNotEmpty ? ' | ${isMr ? 'कोड' : 'Code'}: $dairyCode' : ''}';
+    final heading = isMr
+        ? 'खाद्य नोंद रद्द / डिलीट'
+        : 'Feed Entry Cancelled / Deleted';
+    final cancelledLabel = isMr ? 'रद्द केलेली रक्कम' : 'Cancelled Amount';
+    final origDateLabel = isMr ? 'मूळ तारीख' : 'Original Date';
+    final noteLine = isMr
+        ? 'ही खाद्य नोंद तुमच्या खात्यातून डिलीट करण्यात आली आहे.'
+        : 'This feed entry has been deleted from your account.';
+
+    final buf = StringBuffer()
+      ..writeln(dairyHeader)
+      ..writeln('━━━━━━━━━━━━━━━━━━━━')
+      ..writeln('*$heading*')
+      ..writeln('$origDateLabel: ${AppFormatters.formatDate(entry.issuedDate, language)}')
+      ..writeln()
+      ..writeln('$memberName (${member.cattleGroupCode})')
+      ..writeln(feedName)
+      ..writeln(details)
+      ..writeln('*$cancelledLabel: ${AppFormatters.formatInr(entry.totalCost)}*')
+      ..writeln(noteLine);
+
+    if (updatedPendingBalance != null) {
+      buf
+        ..writeln('━━━━━━━━━━━━━━━━━━━━')
+        ..writeln(
+          '${strings.updatedPendingLabel}: *${AppFormatters.formatInr(updatedPendingBalance)}*',
+        );
+    }
+
+    final result = buf.toString().trim();
+    if (!plainText) return result;
+    return result
+        .replaceAll('*', '')
+        .replaceAll('━━━━━━━━━━━━━━━━━━━━', '--------------------');
+  }
+
   static String buildMemberHishobText({
     required DairyTenant? tenant,
     required FarmerAccount member,

@@ -14,6 +14,25 @@ Future<void> showFestivalMessageDialog(
   String webhookUrlOverride = '',
   Future<void> Function(Duration delay)? delayFn,
 }) {
+  final appState = context.read<AppState>();
+  final allowed = channel == FestivalChannel.sms
+      ? appState.isSmsFestivalEnabled
+      : appState.isWhatsAppFestivalEnabled;
+  if (!allowed) {
+    final isMr = appState.language == AppLanguage.marathi;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            isMr
+                ? 'सण मेसेज सुपर अ‍ॅडमिनने या डेअरीसाठी बंद केला आहे.'
+                : 'Festival Msg is disabled by Super Admin for this dairy.',
+          ),
+        ),
+      );
+    return Future<void>.value();
+  }
   return showGeneralDialog<void>(
     context: context,
     barrierDismissible: false,
@@ -106,7 +125,9 @@ class _FestivalMessageDialogState extends State<_FestivalMessageDialog>
           ? saved
           : ShareService.defaultMarathiFestivalTemplate,
     );
-    _delaySeconds = _isSms ? 2 : 6;
+    _delaySeconds = _isSms
+        ? appState.smsFestivalDelaySeconds
+        : appState.whatsappFestivalDelaySeconds;
     WidgetsBinding.instance.addObserver(this);
     _checkLocalScript();
   }
@@ -825,15 +846,24 @@ class _FestivalMessageDialogState extends State<_FestivalMessageDialog>
           Wrap(
             spacing: 8,
             runSpacing: 6,
-            children: (_isSms ? [2, 4, 6, 8] : [4, 6, 8, 12]).map((sec) {
-              return ChoiceChip(
-                key: Key('festival_delay_${sec}s'),
-                visualDensity: VisualDensity.compact,
-                label: Text('${sec}s'),
-                selected: _delaySeconds == sec,
-                onSelected: (_) => setState(() => _delaySeconds = sec),
-              );
-            }).toList(),
+            children: () {
+              final opts = <int>{
+                ...(_isSms ? const [2, 4, 6, 8] : const [4, 6, 8, 12]),
+                _isSms
+                    ? appState.smsFestivalDelaySeconds
+                    : appState.whatsappFestivalDelaySeconds,
+              }.toList()
+                ..sort();
+              return opts.map((sec) {
+                return ChoiceChip(
+                  key: Key('festival_delay_${sec}s'),
+                  visualDensity: VisualDensity.compact,
+                  label: Text('${sec}s'),
+                  selected: _delaySeconds == sec,
+                  onSelected: (_) => setState(() => _delaySeconds = sec),
+                );
+              }).toList();
+            }(),
           ),
           const SizedBox(height: 10),
         ],

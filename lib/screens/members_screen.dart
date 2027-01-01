@@ -8,6 +8,8 @@ import '../models/app_preferences.dart';
 import '../models/feed_models.dart';
 import '../models/muster_models.dart';
 import '../models/report_models.dart';
+import '../models/tenant_models.dart';
+import '../services/native_messaging_service.dart';
 import '../services/share_service.dart';
 import '../state/app_state.dart';
 import '../widgets/action_dialogs.dart';
@@ -373,7 +375,7 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
     final scheme = Theme.of(context).colorScheme;
 
     final member = appState.findFarmerById(widget.farmerId);
-    if (member == null) {
+    if (member == null || member.isDeleted) {
       return Scaffold(
         appBar: AppBar(title: Text(strings.memberProfileTitle)),
         body: Center(child: Text(strings.noMembersYet)),
@@ -964,24 +966,131 @@ class _MemberProfileScreenState extends State<MemberProfileScreen> {
               final feedName = appState.language == AppLanguage.marathi
                   ? entry.feedNameMr
                   : entry.feedNameEn;
+              final isMr = appState.language == AppLanguage.marathi;
               return Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Card(
-                  child: ListTile(
-                    title: Text(
-                      feedName,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    subtitle: Text(
-                      '${entry.formatRateDetails(strings.feedUnitDisplay(entry.unit, entry.unitWeightKg), AppFormatters.formatQty, AppFormatters.formatInr, qtyLabel: strings.qtyShortLabel)} • ${AppFormatters.formatDate(entry.issuedDate, appState.language)}${entry.notes.isNotEmpty ? '\n${entry.notes}' : ''}',
-                    ),
-                    isThreeLine: entry.notes.isNotEmpty,
-                    trailing: Text(
-                      AppFormatters.formatInr(entry.totalCost),
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: scheme.primary,
-                      ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                feedName,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                '${entry.formatRateDetails(strings.feedUnitDisplay(entry.unit, entry.unitWeightKg), AppFormatters.formatQty, AppFormatters.formatInr, qtyLabel: strings.qtyShortLabel)} • ${AppFormatters.formatDate(entry.issuedDate, appState.language)}',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(color: scheme.onSurfaceVariant),
+                              ),
+                              if (entry.notes.isNotEmpty) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  entry.notes,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall
+                                      ?.copyWith(
+                                        color: scheme.onSurfaceVariant,
+                                      ),
+                                ),
+                              ],
+                              if (entry.settledQty > 0.001 ||
+                                  entry.anyMessageSent) ...[
+                                const SizedBox(height: 6),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
+                                    if (entry.isFullySettled)
+                                      StatusPill(
+                                        text: isMr ? 'सेटल' : 'Settled',
+                                        backgroundColor:
+                                            scheme.primaryContainer,
+                                        foregroundColor: scheme.primary,
+                                      )
+                                    else if (entry.isPartiallySettled)
+                                      StatusPill(
+                                        text: isMr
+                                            ? 'अंशतः सेटल (${AppFormatters.formatQty(entry.settledQty)}/${AppFormatters.formatQty(entry.quantity)})'
+                                            : 'Partial (${AppFormatters.formatQty(entry.settledQty)}/${AppFormatters.formatQty(entry.quantity)})',
+                                        backgroundColor:
+                                            scheme.secondaryContainer,
+                                        foregroundColor: scheme.secondary,
+                                      ),
+                                    if (entry.whatsappSent)
+                                      StatusPill(
+                                        text: isMr ? 'WA मेसेज' : 'WA Sent',
+                                        backgroundColor:
+                                            scheme.secondaryContainer,
+                                        foregroundColor:
+                                            scheme.onSecondaryContainer,
+                                      ),
+                                    if (entry.smsSent)
+                                      StatusPill(
+                                        text: isMr ? 'SMS मेसेज' : 'SMS Sent',
+                                        backgroundColor:
+                                            scheme.surfaceContainerHighest,
+                                        foregroundColor:
+                                            scheme.onSurfaceVariant,
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: Text(
+                                AppFormatters.formatInr(entry.totalCost),
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: scheme.primary,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              key: Key('delete_feed_issue_btn_${entry.id}'),
+                              tooltip: isMr
+                                  ? 'खाद्य नोंद डिलीट करा'
+                                  : 'Delete feed entry',
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.all(6),
+                              constraints: const BoxConstraints(
+                                minWidth: 36,
+                                minHeight: 36,
+                              ),
+                              onPressed: () => _confirmAndDeleteFeedIssue(
+                                context,
+                                appState: appState,
+                                member: member,
+                                entry: entry,
+                              ),
+                              icon: Icon(
+                                Icons.delete_outline_rounded,
+                                size: 20,
+                                color: scheme.error,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -1058,12 +1167,94 @@ Future<void> _confirmAndDeleteMember(
   required FarmerAccount member,
   bool popOnDelete = false,
 }) async {
+  final isMr = appState.language == AppLanguage.marathi;
   final strings = appState.strings;
   final scheme = Theme.of(context).colorScheme;
-  final displayName = appState.language == AppLanguage.marathi
-      ? member.marathiName
-      : member.name;
+  final displayName = isMr ? member.marathiName : member.name;
   final titleLine = '$displayName (${member.cattleGroupCode})';
+
+  // Enforce rule: all bags must be paid / settled before deleting a member.
+  final eligibility = appState.checkFarmerDeleteEligibility(member.id);
+  if (!eligibility.canDelete) {
+    final pendingStr = AppFormatters.formatInr(eligibility.pendingBalance);
+    final bagsStr = AppFormatters.formatQty(eligibility.unsettledBags);
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) {
+        return AlertDialog(
+          key: const Key('delete_member_blocked_dialog'),
+          icon: Icon(Icons.block_rounded, color: scheme.error, size: 30),
+          title: Text(
+            isMr ? 'सभासद डिलीट करता येणार नाही' : 'Cannot Delete Member',
+            textAlign: TextAlign.center,
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  titleLine,
+                  style: Theme.of(dialogCtx)
+                      .textTheme
+                      .titleSmall
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: scheme.errorContainer.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        isMr
+                            ? 'बाकी रक्कम: $pendingStr'
+                            : 'Pending Balance: $pendingStr',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          color: scheme.onErrorContainer,
+                        ),
+                      ),
+                      if (eligibility.unsettledBags > 0.001)
+                        Text(
+                          isMr
+                              ? 'असेटल बॅग: $bagsStr'
+                              : 'Unsettled Bags: $bagsStr',
+                          style: Theme.of(dialogCtx)
+                              .textTheme
+                              .labelSmall
+                              ?.copyWith(color: scheme.onErrorContainer),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  isMr
+                      ? 'या सभासदाच्या सर्व बॅगचे पेमेंट/सेटल पूर्ण झाल्याशिवाय सभासद डिलीट करता येणार नाही. कृपया आधी पेमेंट नोंदवा किंवा मस्टरमध्ये सेटल करा.'
+                      : 'All bags for this member must be paid or settled before deletion. Please record payment or settle in Muster first.',
+                  style: Theme.of(dialogCtx).textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            FilledButton(
+              key: const Key('delete_member_blocked_ok_btn'),
+              onPressed: () => Navigator.of(dialogCtx).pop(),
+              child: Text(isMr ? 'ठीक आहे' : 'OK'),
+            ),
+          ],
+        );
+      },
+    );
+    return;
+  }
 
   final step1Confirmed = await showDialog<bool>(
     context: context,
@@ -1076,20 +1267,27 @@ Future<void> _confirmAndDeleteMember(
             Expanded(child: Text(strings.deleteMemberStep1Title)),
           ],
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              titleLine,
-              style: Theme.of(dialogContext)
-                  .textTheme
-                  .titleSmall
-                  ?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            Text(strings.deleteMemberStep1Message),
-          ],
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                titleLine,
+                style: Theme.of(dialogContext)
+                    .textTheme
+                    .titleSmall
+                    ?.copyWith(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                isMr
+                    ? 'सर्व बॅग पेड/सेटल आहेत. हा सभासद फक्त अ‍ॅक्टिव्ह यादीतून हटवला जाईल (Soft Delete); त्याच्या जुन्या खाद्य, पेमेंट व रिपोर्ट नोंदी सुरक्षित राहतील.'
+                    : 'All bags are paid/settled. This member will be safely archived (soft deleted) from active lists while all past feed, payment, and report records stay preserved.',
+                style: Theme.of(dialogContext).textTheme.bodySmall,
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -1112,74 +1310,30 @@ Future<void> _confirmAndDeleteMember(
 
   if (step1Confirmed != true || !context.mounted) return;
 
-  var understood = false;
   final step2Confirmed = await showDialog<bool>(
     context: context,
-    builder: (dialogContext) {
-      return StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          return AlertDialog(
-            title: Row(
-              children: [
-                Icon(Icons.delete_forever_rounded, color: scheme.error),
-                const SizedBox(width: 8),
-                Expanded(child: Text(strings.deleteMemberStep2Title)),
-              ],
-            ),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  titleLine,
-                  style: Theme.of(dialogContext)
-                      .textTheme
-                      .titleSmall
-                      ?.copyWith(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 6),
-                Text(strings.deleteMemberStep2Message),
-                const SizedBox(height: 12),
-                CheckboxListTile(
-                  key: const Key('delete_member_step2_checkbox'),
-                  value: understood,
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  onChanged: (val) =>
-                      setDialogState(() => understood = val ?? false),
-                  title: Text(
-                    strings.deleteMemberConfirmCheckbox,
-                    style: Theme.of(dialogContext).textTheme.bodySmall,
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(false),
-                child: Text(strings.cancel),
-              ),
-              FilledButton(
-                key: const Key('delete_member_step2_confirm'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: scheme.error,
-                  foregroundColor: scheme.onError,
-                ),
-                onPressed: understood
-                    ? () => Navigator.of(dialogContext).pop(true)
-                    : null,
-                child: Text(strings.deletePermanentlyBtn),
-              ),
-            ],
-          );
-        },
-      );
-    },
+    barrierDismissible: false,
+    builder: (_) => _DeleteMemberPasswordDialog(
+      appState: appState,
+      isMr: isMr,
+      titleLine: titleLine,
+    ),
   );
 
   if (step2Confirmed != true || !context.mounted) return;
 
-  appState.deleteFarmer(member.id);
+  final err = appState.deleteFarmer(member.id);
+  if (err != null) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          backgroundColor: scheme.error,
+          content: Text(err),
+        ),
+      );
+    return;
+  }
   if (popOnDelete && context.mounted) {
     Navigator.of(context).pop();
   }
@@ -1189,5 +1343,798 @@ Future<void> _confirmAndDeleteMember(
       ..showSnackBar(
         SnackBar(content: Text(strings.memberDeletedToast)),
       );
+  }
+}
+
+class _DeleteMemberPasswordDialog extends StatefulWidget {
+  const _DeleteMemberPasswordDialog({
+    required this.appState,
+    required this.isMr,
+    required this.titleLine,
+  });
+
+  final AppState appState;
+  final bool isMr;
+  final String titleLine;
+
+  @override
+  State<_DeleteMemberPasswordDialog> createState() =>
+      _DeleteMemberPasswordDialogState();
+}
+
+class _DeleteMemberPasswordDialogState
+    extends State<_DeleteMemberPasswordDialog> {
+  final _passwordController = TextEditingController();
+  bool _understood = false;
+  bool _obscure = true;
+  bool _verifying = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_understood) return;
+    final pwd = _passwordController.text;
+    if (pwd.isEmpty) {
+      setState(() {
+        _error = widget.isMr
+            ? 'कृपया लॉगिन पासवर्ड टाका.'
+            : 'Please enter your login password.';
+      });
+      return;
+    }
+    setState(() {
+      _verifying = true;
+      _error = null;
+    });
+    final res = await widget.appState.verifyCurrentLoginPassword(pwd);
+    if (!mounted) return;
+    if (res.error != null) {
+      setState(() {
+        _verifying = false;
+        _error = res.error == LoginError.invalidCredentials
+            ? (widget.isMr
+                ? 'चुकीचा पासवर्ड. कृपया बरोबर लॉगिन पासवर्ड टाका.'
+                : 'Incorrect password. Please enter your login password.')
+            : (widget.isMr
+                ? 'पासवर्ड तपासता आला नाही. पुन्हा प्रयत्न करा.'
+                : 'Could not verify password. Please try again.');
+      });
+      return;
+    }
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final isMr = widget.isMr;
+    final strings = widget.appState.strings;
+    return AlertDialog(
+      icon: Icon(Icons.lock_person_rounded, color: scheme.error, size: 26),
+      iconPadding: const EdgeInsets.only(top: 14, bottom: 4),
+      titlePadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+      contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+      title: Text(
+        strings.deleteMemberStep2Title,
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              widget.titleLine,
+              style: Theme.of(context)
+                  .textTheme
+                  .titleSmall
+                  ?.copyWith(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              isMr
+                  ? 'सभासद फक्त अ‍ॅक्टिव्ह यादीतून हटवला जाईल; जुना हिशोब सुरक्षित राहील.'
+                  : 'Member will be archived from active lists; past ledger history stays safe.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 6),
+            CheckboxListTile(
+              key: const Key('delete_member_step2_checkbox'),
+              value: _understood,
+              dense: true,
+              visualDensity: VisualDensity.compact,
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              onChanged: _verifying
+                  ? null
+                  : (val) => setState(() => _understood = val ?? false),
+              title: Text(
+                isMr
+                    ? 'मी या सभासदाला अ‍ॅक्टिव्ह यादीतून हटवण्यास सहमत आहे.'
+                    : 'I confirm archiving this member from active lists.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              key: const Key('delete_member_password_field'),
+              controller: _passwordController,
+              obscureText: _obscure,
+              enabled: !_verifying,
+              decoration: InputDecoration(
+                labelText: isMr ? 'लॉगिन पासवर्ड' : 'Login Password',
+                prefixIcon: const Icon(Icons.lock_outline_rounded, size: 18),
+                suffixIcon: IconButton(
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => setState(() => _obscure = !_obscure),
+                  icon: Icon(
+                    _obscure
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    size: 18,
+                  ),
+                ),
+                isDense: true,
+              ),
+              onSubmitted: (_) => _verifying ? null : _submit(),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                _error!,
+                key: const Key('delete_member_password_error'),
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: scheme.error,
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed:
+              _verifying ? null : () => Navigator.of(context).pop(false),
+          child: Text(strings.cancel),
+        ),
+        FilledButton(
+          key: const Key('delete_member_step2_confirm'),
+          style: FilledButton.styleFrom(
+            backgroundColor: scheme.error,
+            foregroundColor: scheme.onError,
+          ),
+          onPressed: (!_understood || _verifying) ? null : _submit,
+          child: _verifying
+              ? SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: scheme.onError,
+                  ),
+                )
+              : Text(strings.deletePermanentlyBtn),
+        ),
+      ],
+    );
+  }
+}
+
+Future<void> _confirmAndDeleteFeedIssue(
+  BuildContext context, {
+  required AppState appState,
+  required FarmerAccount member,
+  required FeedIssueEntry entry,
+}) async {
+  final isMr = appState.language == AppLanguage.marathi;
+  final strings = appState.strings;
+  final scheme = Theme.of(context).colorScheme;
+  final memberName = isMr ? member.marathiName : member.name;
+  final feedName = isMr ? entry.feedNameMr : entry.feedNameEn;
+  final unitLabel = strings.feedUnitDisplay(entry.unit, entry.unitWeightKg);
+  final qtyStr = AppFormatters.formatQty(entry.quantity);
+  final rateDetails = entry.formatRateDetails(
+    unitLabel,
+    AppFormatters.formatQty,
+    AppFormatters.formatInr,
+    qtyLabel: strings.qtyShortLabel,
+  );
+  final dateStr = AppFormatters.formatDate(entry.issuedDate, appState.language);
+  final amountStr = AppFormatters.formatInr(entry.totalCost);
+  final titleLine = '$memberName (${member.cattleGroupCode})';
+  final sentChannels = [
+    if (entry.whatsappSent) 'WhatsApp',
+    if (entry.smsSent) 'SMS',
+  ].join(' & ');
+
+  // Step 1: Impact warning dialog.
+  final step1Confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) {
+      return AlertDialog(
+        title: Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, color: scheme.error),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                isMr ? 'खाद्य नोंद डिलीट करायची का?' : 'Delete Feed Entry?',
+              ),
+            ),
+          ],
+        ),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                titleLine,
+                style: Theme.of(dialogContext)
+                    .textTheme
+                    .titleSmall
+                    ?.copyWith(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: scheme.outlineVariant),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      feedName,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '$rateDetails\n$dateStr',
+                      style: Theme.of(dialogContext).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      amountStr,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: scheme.error,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                isMr
+                    ? 'ही नोंद डिलीट केल्यावर +$qtyStr ($unitLabel) साठा परत स्टॉकमध्ये जोडला जाईल आणि होम, मस्टर, रिपोर्ट्स व सभासद बाकी सर्वत्र आपोआप अपडेट होईल.'
+                    : 'Deleting this entry will restore +$qtyStr ($unitLabel) back to stock and immediately update Home, Muster, Reports, and member balances everywhere.',
+                style: Theme.of(dialogContext).textTheme.bodySmall,
+              ),
+              if (entry.settledQty > 0.001) ...[
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: scheme.errorContainer.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    isMr
+                        ? 'सूचना: या नोंदीतील ${AppFormatters.formatQty(entry.settledQty)} ($unitLabel) आधीच सेटल झाले आहेत. डिलीट केल्यावर आधी घेतलेले पेमेंट लेजरमध्ये कायम राहील.'
+                        : 'Note: ${AppFormatters.formatQty(entry.settledQty)} ($unitLabel) of this entry was already settled. Previously recorded payments will remain in the ledger.',
+                    style: Theme.of(dialogContext).textTheme.bodySmall?.copyWith(
+                          color: scheme.onErrorContainer,
+                          fontWeight: FontWeight.w600,
+                        ),
+                  ),
+                ),
+              ],
+              if (entry.anyMessageSent) ...[
+                const SizedBox(height: 8),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.mark_chat_read_outlined,
+                        size: 16, color: scheme.primary),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        isMr
+                            ? 'या नोंदीचा मेसेज आधी पाठवला होता, त्यामुळे डिलीट केल्यावर $sentChannels वर रद्द केल्याचा मेसेज पाठवला जाईल.'
+                            : 'An issue message was previously sent, so a cancellation message will be sent via $sentChannels after deleting.',
+                        style: Theme.of(dialogContext)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: scheme.primary),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(strings.cancel),
+          ),
+          FilledButton(
+            key: const Key('delete_issue_step1_continue'),
+            style: FilledButton.styleFrom(
+              backgroundColor: scheme.error,
+              foregroundColor: scheme.onError,
+            ),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(strings.continueBtn),
+          ),
+        ],
+      );
+    },
+  );
+
+  if (step1Confirmed != true || !context.mounted) return;
+
+  // Step 2: Confirmation checkbox + login password verification.
+  final step2Confirmed = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _DeleteFeedIssuePasswordDialog(
+      appState: appState,
+      isMr: isMr,
+      summaryText: '$titleLine\n$feedName • $qtyStr ($unitLabel) • $amountStr',
+    ),
+  );
+
+  if (step2Confirmed != true || !context.mounted) return;
+
+  final tenant = appState.activeTenant;
+  final language = appState.language;
+  final waMode = appState.whatsappSendMode;
+  final smsMode = appState.smsSendMode;
+  final waWebhook = appState.whatsappWebhookUrl.trim().isNotEmpty
+      ? appState.whatsappWebhookUrl.trim()
+      : ShareService.defaultWhatsAppScriptUrl;
+  final smsWebhook = appState.smsWebhookUrl.trim().isNotEmpty
+      ? appState.smsWebhookUrl.trim()
+      : ShareService.defaultSmsScriptUrl;
+  final messenger = ScaffoldMessenger.of(context);
+  final rootCtx = Navigator.of(context).context;
+
+  final deleted = appState.deleteFeedIssue(entry.id);
+  if (deleted == null) return;
+
+  final updatedPending =
+      appState.activeSummaryForMember(member.id)?.netPendingBalance;
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(
+          isMr
+              ? 'खाद्य नोंद डिलीट केली. साठा व हिशोब सर्वत्र अपडेट झाला.'
+              : 'Feed entry deleted. Stock & accounts updated everywhere.',
+        ),
+      ),
+    );
+
+  // Send cancellation notification only if the issue message was previously sent.
+  if (!deleted.anyMessageSent) return;
+
+  final waCancelText = ShareService.buildFeedIssueDeletedText(
+    tenant: tenant,
+    member: member,
+    entry: deleted,
+    updatedPendingBalance: updatedPending,
+    language: language,
+    strings: strings,
+  );
+  final smsCancelText = ShareService.buildFeedIssueDeletedText(
+    tenant: tenant,
+    member: member,
+    entry: deleted,
+    updatedPendingBalance: updatedPending,
+    language: language,
+    strings: strings,
+    plainText: true,
+  );
+  final dairyDisplayName = tenant == null
+      ? strings.appTitle
+      : (isMr ? tenant.marathiName : tenant.name);
+  final memberDisplayName = isMr ? member.marathiName : member.name;
+
+  var waDirectSent = false;
+  var smsDirectSent = false;
+
+  if (deleted.whatsappSent && waMode == WhatsAppSendMode.direct) {
+    waDirectSent = await NativeMessagingService.sendWhatsAppAuto(
+      phoneNumber: ShareService.normalizeWhatsAppPhone(member.phone),
+      message: waCancelText,
+    );
+    if (!waDirectSent && ShareService.isSecureWebhookUrl(waWebhook)) {
+      waDirectSent = await ShareService.sendReceiptViaWebhook(
+        webhookUrl: waWebhook,
+        phoneNumber: member.phone,
+        message: waCancelText,
+        memberName: memberDisplayName,
+        memberId: member.cattleGroupCode,
+        dairyName: dairyDisplayName,
+        totalAmount: -deleted.totalCost,
+        pendingBalance: updatedPending,
+        issuedDate: deleted.issuedDate,
+      );
+    }
+  }
+
+  if (deleted.smsSent && smsMode == SmsSendMode.direct) {
+    smsDirectSent = await NativeMessagingService.sendSmsDirect(
+      phoneNumber: ShareService.normalizeWhatsAppPhone(member.phone),
+      message: smsCancelText,
+    );
+    if (!smsDirectSent && ShareService.isSecureWebhookUrl(smsWebhook)) {
+      smsDirectSent = await ShareService.sendSmsReceiptViaWebhook(
+        webhookUrl: smsWebhook,
+        phoneNumber: member.phone,
+        message: smsCancelText,
+        memberName: memberDisplayName,
+        memberId: member.cattleGroupCode,
+        dairyName: dairyDisplayName,
+        totalAmount: -deleted.totalCost,
+        pendingBalance: updatedPending,
+        issuedDate: deleted.issuedDate,
+      );
+    }
+  }
+
+  final waNeedsLaunch = deleted.whatsappSent && !waDirectSent;
+  final smsNeedsLaunch = deleted.smsSent && !smsDirectSent;
+
+  if (!waNeedsLaunch && !smsNeedsLaunch) {
+    messenger
+      ..clearSnackBars()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            (waDirectSent && smsDirectSent)
+                ? (isMr
+                    ? 'रद्द केल्याचा WhatsApp व SMS मेसेज पाठवला!'
+                    : 'Cancellation WhatsApp & SMS sent!')
+                : (waDirectSent
+                    ? (isMr
+                        ? 'रद्द केल्याचा WhatsApp मेसेज पाठवला!'
+                        : 'Cancellation WhatsApp message sent!')
+                    : (isMr
+                        ? 'रद्द केल्याचा SMS मेसेज पाठवला!'
+                        : 'Cancellation SMS sent!')),
+          ),
+        ),
+      );
+    return;
+  }
+
+  if (waNeedsLaunch && smsNeedsLaunch && rootCtx.mounted) {
+    await showDialog<void>(
+      context: rootCtx,
+      builder: (promptCtx) {
+        final promptScheme = Theme.of(promptCtx).colorScheme;
+        return AlertDialog(
+          title: Row(
+            children: [
+              Icon(Icons.chat_rounded, color: promptScheme.secondary, size: 22),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  isMr ? 'रद्द केल्याचा मेसेज पाठवा' : 'Send Cancellation Message',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '$memberDisplayName (${member.cattleGroupCode}) • ${member.phone}',
+                  style: Theme.of(promptCtx)
+                      .textTheme
+                      .labelLarge
+                      ?.copyWith(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: promptScheme.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: promptScheme.outlineVariant),
+                  ),
+                  child: Text(
+                    waCancelText,
+                    style: Theme.of(promptCtx).textTheme.bodySmall,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actionsOverflowButtonSpacing: 6,
+          actions: [
+            TextButton(
+              key: const Key('delete_cancel_done_btn'),
+              onPressed: () => Navigator.of(promptCtx).pop(),
+              child: Text(strings.doneBtn),
+            ),
+            OutlinedButton.icon(
+              key: const Key('delete_cancel_send_sms_btn'),
+              onPressed: () async {
+                final launched = await ShareService.openSms(
+                  message: smsCancelText,
+                  phoneNumber: member.phone,
+                );
+                messenger
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        launched
+                            ? strings.smsOpenedToast
+                            : strings.smsUnavailableToast,
+                      ),
+                    ),
+                  );
+              },
+              icon: const Icon(Icons.sms_rounded, size: 17),
+              label: Text(strings.sendSmsBtn),
+            ),
+            FilledButton.icon(
+              key: const Key('delete_cancel_send_wa_btn'),
+              onPressed: () async {
+                Navigator.of(promptCtx).pop();
+                final launched = await ShareService.shareOnWhatsApp(
+                  message: waCancelText,
+                  phoneNumber: member.phone,
+                );
+                messenger
+                  ..hideCurrentSnackBar()
+                  ..showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        launched
+                            ? strings.whatsappOpenedToast
+                            : strings.whatsappUnavailableToast,
+                      ),
+                    ),
+                  );
+              },
+              icon: const Icon(Icons.send_rounded, size: 17),
+              label: Text(strings.sendWhatsAppBtn),
+            ),
+          ],
+        );
+      },
+    );
+    return;
+  }
+
+  if (waNeedsLaunch) {
+    final launched = await ShareService.shareOnWhatsApp(
+      message: waCancelText,
+      phoneNumber: member.phone,
+    );
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            launched
+                ? strings.whatsappOpenedToast
+                : strings.whatsappUnavailableToast,
+          ),
+        ),
+      );
+  } else if (smsNeedsLaunch) {
+    final launched = await ShareService.openSms(
+      message: smsCancelText,
+      phoneNumber: member.phone,
+    );
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            launched ? strings.smsOpenedToast : strings.smsUnavailableToast,
+          ),
+        ),
+      );
+  }
+}
+
+class _DeleteFeedIssuePasswordDialog extends StatefulWidget {
+  const _DeleteFeedIssuePasswordDialog({
+    required this.appState,
+    required this.isMr,
+    required this.summaryText,
+  });
+
+  final AppState appState;
+  final bool isMr;
+  final String summaryText;
+
+  @override
+  State<_DeleteFeedIssuePasswordDialog> createState() =>
+      _DeleteFeedIssuePasswordDialogState();
+}
+
+class _DeleteFeedIssuePasswordDialogState
+    extends State<_DeleteFeedIssuePasswordDialog> {
+  final _passwordController = TextEditingController();
+  bool _confirmedCheck = false;
+  bool _obscure = true;
+  bool _verifying = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (!_confirmedCheck) return;
+    final pwd = _passwordController.text;
+    if (pwd.isEmpty) {
+      setState(() {
+        _error = widget.isMr
+            ? 'कृपया लॉगिन पासवर्ड टाका.'
+            : 'Please enter your login password.';
+      });
+      return;
+    }
+    setState(() {
+      _verifying = true;
+      _error = null;
+    });
+    final res = await widget.appState.verifyCurrentLoginPassword(pwd);
+    if (!mounted) return;
+    if (res.error != null) {
+      setState(() {
+        _verifying = false;
+        _error = res.error == LoginError.invalidCredentials
+            ? (widget.isMr
+                ? 'चुकीचा पासवर्ड. कृपया बरोबर लॉगिन पासवर्ड टाका.'
+                : 'Incorrect password. Please enter your login password.')
+            : (widget.isMr
+                ? 'पासवर्ड तपासता आला नाही. पुन्हा प्रयत्न करा.'
+                : 'Could not verify password. Please try again.');
+      });
+      return;
+    }
+    Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final isMr = widget.isMr;
+    final strings = widget.appState.strings;
+    return AlertDialog(
+      icon: Icon(Icons.lock_person_rounded, color: scheme.error, size: 26),
+      iconPadding: const EdgeInsets.only(top: 14, bottom: 4),
+      titlePadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+      contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+      actionsPadding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+      title: Text(
+        isMr ? 'डिलीट निश्चिती व पासवर्ड' : 'Confirm Delete & Password',
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              widget.summaryText,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
+            const SizedBox(height: 6),
+            CheckboxListTile(
+              key: const Key('delete_issue_step2_checkbox'),
+              value: _confirmedCheck,
+              dense: true,
+              visualDensity: VisualDensity.compact,
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+              onChanged: _verifying
+                  ? null
+                  : (val) => setState(() => _confirmedCheck = val ?? false),
+              title: Text(
+                isMr
+                    ? 'ही खाद्य नोंद डिलीट करून साठा व हिशोब सर्वत्र अपडेट करण्यास मी सहमत आहे.'
+                    : 'I confirm deleting this entry and updating stock & accounts everywhere.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              key: const Key('delete_issue_password_field'),
+              controller: _passwordController,
+              obscureText: _obscure,
+              enabled: !_verifying,
+              decoration: InputDecoration(
+                labelText: isMr ? 'लॉगिन पासवर्ड' : 'Login Password',
+                prefixIcon: const Icon(Icons.lock_outline_rounded, size: 18),
+                suffixIcon: IconButton(
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => setState(() => _obscure = !_obscure),
+                  icon: Icon(
+                    _obscure
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    size: 18,
+                  ),
+                ),
+                isDense: true,
+              ),
+              onSubmitted: (_) => _verifying ? null : _submit(),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                key: const Key('delete_issue_password_error'),
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: scheme.error,
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed:
+              _verifying ? null : () => Navigator.of(context).pop(false),
+          child: Text(strings.cancel),
+        ),
+        FilledButton(
+          key: const Key('delete_issue_step2_confirm'),
+          style: FilledButton.styleFrom(
+            backgroundColor: scheme.error,
+            foregroundColor: scheme.onError,
+          ),
+          onPressed: (!_confirmedCheck || _verifying) ? null : _submit,
+          child: _verifying
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Text(isMr ? 'नोंद डिलीट करा' : 'Delete Entry'),
+        ),
+      ],
+    );
   }
 }

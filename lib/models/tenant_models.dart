@@ -25,6 +25,7 @@ class AppAuthCredentials {
   static const Map<String, String> adminAccounts = {
     'hasetanmay90@gmail.com': 'Admin@123',
     'vaibhavpawase143@gmail.com': 'Vaibhav@2004',
+    'rutikbhalke20@gmail.com': 'Rutik@47',
   };
 
   static bool isAdminEmail(String email) =>
@@ -252,9 +253,13 @@ class DairyTenant {
     this.whatsappSendMode = WhatsAppSendMode.off,
     this.whatsappWebhookUrl = '',
     this.whatsappFestivalMessage = '',
+    this.whatsappFestivalEnabled = true,
+    this.whatsappFestivalDelaySeconds = 6,
     this.smsSendMode = SmsSendMode.off,
     this.smsWebhookUrl = '',
     this.smsFestivalMessage = '',
+    this.smsFestivalEnabled = true,
+    this.smsFestivalDelaySeconds = 2,
     this.backupFrequency = BackupFrequency.musterWise,
     this.backupEmail = '',
     this.lastBackupAt,
@@ -282,9 +287,13 @@ class DairyTenant {
   final WhatsAppSendMode whatsappSendMode;
   final String whatsappWebhookUrl;
   final String whatsappFestivalMessage;
+  final bool whatsappFestivalEnabled;
+  final int whatsappFestivalDelaySeconds;
   final SmsSendMode smsSendMode;
   final String smsWebhookUrl;
   final String smsFestivalMessage;
+  final bool smsFestivalEnabled;
+  final int smsFestivalDelaySeconds;
   final BackupFrequency backupFrequency;
   final String backupEmail;
   final DateTime? lastBackupAt;
@@ -325,9 +334,13 @@ class DairyTenant {
     WhatsAppSendMode? whatsappSendMode,
     String? whatsappWebhookUrl,
     String? whatsappFestivalMessage,
+    bool? whatsappFestivalEnabled,
+    int? whatsappFestivalDelaySeconds,
     SmsSendMode? smsSendMode,
     String? smsWebhookUrl,
     String? smsFestivalMessage,
+    bool? smsFestivalEnabled,
+    int? smsFestivalDelaySeconds,
     BackupFrequency? backupFrequency,
     String? backupEmail,
     DateTime? lastBackupAt,
@@ -357,9 +370,16 @@ class DairyTenant {
       whatsappWebhookUrl: whatsappWebhookUrl ?? this.whatsappWebhookUrl,
       whatsappFestivalMessage:
           whatsappFestivalMessage ?? this.whatsappFestivalMessage,
+      whatsappFestivalEnabled:
+          whatsappFestivalEnabled ?? this.whatsappFestivalEnabled,
+      whatsappFestivalDelaySeconds:
+          whatsappFestivalDelaySeconds ?? this.whatsappFestivalDelaySeconds,
       smsSendMode: smsSendMode ?? this.smsSendMode,
       smsWebhookUrl: smsWebhookUrl ?? this.smsWebhookUrl,
       smsFestivalMessage: smsFestivalMessage ?? this.smsFestivalMessage,
+      smsFestivalEnabled: smsFestivalEnabled ?? this.smsFestivalEnabled,
+      smsFestivalDelaySeconds:
+          smsFestivalDelaySeconds ?? this.smsFestivalDelaySeconds,
       backupFrequency: backupFrequency ?? this.backupFrequency,
       backupEmail: backupEmail ?? this.backupEmail,
       lastBackupAt: lastBackupAt ?? this.lastBackupAt,
@@ -392,10 +412,16 @@ class DairyTenant {
         'whatsappWebhookUrl': whatsappWebhookUrl,
       if (whatsappFestivalMessage.isNotEmpty)
         'whatsappFestivalMessage': whatsappFestivalMessage,
+      if (!whatsappFestivalEnabled) 'whatsappFestivalEnabled': false,
+      if (whatsappFestivalDelaySeconds != 6)
+        'whatsappFestivalDelaySeconds': whatsappFestivalDelaySeconds,
       'smsSendMode': smsSendMode.name,
       if (smsWebhookUrl.isNotEmpty) 'smsWebhookUrl': smsWebhookUrl,
       if (smsFestivalMessage.isNotEmpty)
         'smsFestivalMessage': smsFestivalMessage,
+      if (!smsFestivalEnabled) 'smsFestivalEnabled': false,
+      if (smsFestivalDelaySeconds != 2)
+        'smsFestivalDelaySeconds': smsFestivalDelaySeconds,
       'backupFrequency': backupFrequency.name,
       if (backupEmail.isNotEmpty) 'backupEmail': backupEmail,
       if (lastBackupAt != null)
@@ -466,6 +492,11 @@ class DairyTenant {
       whatsappWebhookUrl: ((map['whatsappWebhookUrl'] ?? '') as String).trim(),
       whatsappFestivalMessage:
           ((map['whatsappFestivalMessage'] ?? '') as String).trim(),
+      whatsappFestivalEnabled:
+          (map['whatsappFestivalEnabled'] as bool?) ?? true,
+      whatsappFestivalDelaySeconds:
+          ((map['whatsappFestivalDelaySeconds'] as num?)?.toInt() ?? 6)
+              .clamp(4, 120),
       smsSendMode: parseModelEnum(
         SmsSendMode.values,
         map['smsSendMode'],
@@ -474,6 +505,10 @@ class DairyTenant {
       smsWebhookUrl: ((map['smsWebhookUrl'] ?? '') as String).trim(),
       smsFestivalMessage:
           ((map['smsFestivalMessage'] ?? '') as String).trim(),
+      smsFestivalEnabled: (map['smsFestivalEnabled'] as bool?) ?? true,
+      smsFestivalDelaySeconds:
+          ((map['smsFestivalDelaySeconds'] as num?)?.toInt() ?? 2)
+              .clamp(2, 120),
       backupFrequency: parseModelEnum(
         BackupFrequency.values,
         map['backupFrequency'],

@@ -271,7 +271,11 @@ void main() {
     expect(find.text('Pending / C/F'), findsNothing);
     expect(find.textContaining('Muster Schedule'), findsNothing);
 
-    await tester.drag(find.byType(ListView).last, const Offset(0, -350));
+    await tester.scrollUntilVisible(
+      find.text('Open Manager View'),
+      250,
+      scrollable: find.byType(Scrollable).last,
+    );
     await tester.pumpAndSettle();
     expect(find.text('Open Manager View'), findsOneWidget);
     await tester.ensureVisible(find.text('Add Manager'));
@@ -446,6 +450,10 @@ void main() {
     );
     expect(delMemberConfirm.onPressed, isNull);
     await tester.tap(find.byKey(const Key('delete_member_step2_checkbox')));
+    await tester.enterText(
+      find.byKey(const Key('delete_member_password_field')),
+      'Pass@111',
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('delete_member_step2_confirm')));
     await tester.pumpAndSettle();
@@ -767,7 +775,11 @@ void main() {
         .toList();
     expect(managersBeforeDelete, isNotEmpty);
     final managerToDelete = managersBeforeDelete.last;
-    await tester.drag(find.byType(ListView).last, const Offset(0, -250));
+    await tester.scrollUntilVisible(
+      find.byKey(Key('delete_manager_${managerToDelete.id}')),
+      250,
+      scrollable: find.byType(Scrollable).last,
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(Key('delete_manager_${managerToDelete.id}')));
     await tester.pumpAndSettle();

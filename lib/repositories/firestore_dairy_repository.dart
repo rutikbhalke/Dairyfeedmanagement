@@ -1004,6 +1004,63 @@ class FirestoreDairyRepository implements DairyRepository {
   }
 
   @override
+  void markFeedIssueMessageSent({
+    required String tenantId,
+    required String issueId,
+    bool? whatsappSent,
+    bool? smsSent,
+  }) {
+    _delegate.markFeedIssueMessageSent(
+      tenantId: tenantId,
+      issueId: issueId,
+      whatsappSent: whatsappSent,
+      smsSent: smsSent,
+    );
+    final patch = <String, dynamic>{
+      if (whatsappSent == true) 'whatsappSent': true,
+      if (smsSent == true) 'smsSent': true,
+    };
+    if (patch.isNotEmpty) {
+      _enqueueWrite(
+        () => _firestore
+            .collection(_colFeedIssues)
+            .doc(issueId)
+            .set(patch, SetOptions(merge: true)),
+      );
+    }
+  }
+
+  @override
+  FeedIssueEntry deleteFeedIssue({
+    required String tenantId,
+    required String issueId,
+  }) {
+    final deleted = _delegate.deleteFeedIssue(
+      tenantId: tenantId,
+      issueId: issueId,
+    );
+    final updatedFeed = _delegate.snapshot.feedItems
+        .cast<FeedItem?>()
+        .firstWhere(
+          (f) => f?.id == deleted.feedItemId && f?.tenantId == tenantId,
+          orElse: () => null,
+        );
+    _enqueueWrite(() async {
+      final batch = _firestore.batch();
+      batch.delete(_firestore.collection(_colFeedIssues).doc(deleted.id));
+      if (updatedFeed != null && !updatedFeed.isDeleted) {
+        batch.set(
+          _firestore.collection(_colFeedItems).doc(updatedFeed.id),
+          updatedFeed.toMap(),
+        );
+      }
+      _attachTenantSummaryToBatch(batch, tenantId);
+      await batch.commit();
+    });
+    return deleted;
+  }
+
+  @override
   FarmerAccount addFarmer({
     required String tenantId,
     required String name,
@@ -1054,6 +1111,17 @@ class FirestoreDairyRepository implements DairyRepository {
           .set(updated.toMap(), SetOptions(merge: true)),
     );
     return updated;
+  }
+
+  @override
+  MemberDeleteEligibility checkFarmerDeleteEligibility({
+    required String tenantId,
+    required String farmerId,
+  }) {
+    return _delegate.checkFarmerDeleteEligibility(
+      tenantId: tenantId,
+      farmerId: farmerId,
+    );
   }
 
   @override
@@ -1253,9 +1321,13 @@ class FirestoreDairyRepository implements DairyRepository {
     WhatsAppSendMode? whatsappSendMode,
     String? whatsappWebhookUrl,
     String? whatsappFestivalMessage,
+    bool? whatsappFestivalEnabled,
+    int? whatsappFestivalDelaySeconds,
     SmsSendMode? smsSendMode,
     String? smsWebhookUrl,
     String? smsFestivalMessage,
+    bool? smsFestivalEnabled,
+    int? smsFestivalDelaySeconds,
     String? activeManagerId,
   }) {
     _delegate.updateTenantSettings(
@@ -1273,9 +1345,13 @@ class FirestoreDairyRepository implements DairyRepository {
       whatsappSendMode: whatsappSendMode,
       whatsappWebhookUrl: whatsappWebhookUrl,
       whatsappFestivalMessage: whatsappFestivalMessage,
+      whatsappFestivalEnabled: whatsappFestivalEnabled,
+      whatsappFestivalDelaySeconds: whatsappFestivalDelaySeconds,
       smsSendMode: smsSendMode,
       smsWebhookUrl: smsWebhookUrl,
       smsFestivalMessage: smsFestivalMessage,
+      smsFestivalEnabled: smsFestivalEnabled,
+      smsFestivalDelaySeconds: smsFestivalDelaySeconds,
       activeManagerId: activeManagerId,
     );
     final snap = _delegate.snapshot;

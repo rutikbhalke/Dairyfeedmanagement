@@ -461,8 +461,28 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Card subtitle shows exact paid bags (2 Bags Paid) — never double counted!
-    expect(find.text('2 Bags Paid'), findsOneWidget);
+    // Card 1 shows Feed Issued bag count (5 Bags), Card 2 shows Total Feed Payment (₹10,000)
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('dashboard_total_issued_card')),
+        matching: find.text('5 Bags'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('dashboard_payments_card')),
+        matching: find.text('Total Feed Payment'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('dashboard_payments_card')),
+        matching: find.text('₹10,000'),
+      ),
+      findsOneWidget,
+    );
 
     // 1. Tap Feed Issued card -> popup shows date/time, member, feed, status, pinned total
     await tester.tap(find.byKey(const Key('dashboard_total_issued_card')));
@@ -483,16 +503,23 @@ void main() {
     await tester.tap(find.descendant(of: issuedDlg, matching: find.text('Close')));
     await tester.pumpAndSettle();
 
-    // 2. Tap Payments Received card -> popup shows Muster Cut bags + Direct payments + bottom Total Bags & Total Money
+    // 2. Tap Total Feed Payment card -> defaults to All Bags (5 Bags / ₹10,000), switch to Received (2 Bags / ₹7,000)
     await tester.tap(find.byKey(const Key('dashboard_payments_card')));
     await tester.pumpAndSettle();
     final payDlg = find.byKey(const Key('dashboard_payments_dialog'));
     expect(payDlg, findsOneWidget);
-    expect(find.text('Payments & Paid Bags'), findsOneWidget);
+    expect(find.text('Total Feed Payment Details'), findsOneWidget);
     expect(
-      find.descendant(of: payDlg, matching: find.text('2 Bags')),
-      findsNWidgets(2), // Row badge + bottom Total Bags
+      tester.widget<Text>(find.byKey(const Key('payments_dialog_total_bags'))).data,
+      '5 Bags',
     );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('payments_dialog_total_money'))).data,
+      '₹10,000',
+    );
+    await tester.tap(find.descendant(of: payDlg, matching: find.textContaining('Received')));
+    await tester.pumpAndSettle();
+    expect(find.text('Received Payments & Bags'), findsOneWidget);
     expect(find.textContaining('Hira Gold (18 Dec): 2 × ₹2,000 = ₹4,000'), findsOneWidget);
     expect(find.text('Direct payment'), findsNWidgets(2)); // Dec 18 Cash + Dec 30 UPI
     expect(
@@ -556,7 +583,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('सेटल बॅग'), findsOneWidget);
     expect(find.text('बाकी'), findsOneWidget);
-    expect(find.text('2 बॅग जमा'), findsOneWidget);
+    expect(find.text('खाद्य वाटप'), findsOneWidget);
+    expect(find.text('एकूण खाद्य रक्कम'), findsOneWidget);
     await tester.tap(find.byKey(const Key('dashboard_pending_card')));
     await tester.pumpAndSettle();
     expect(find.text('बाकी बॅग (पेमेंटसाठी)'), findsOneWidget);
@@ -567,9 +595,12 @@ void main() {
 
     await tester.tap(find.byKey(const Key('dashboard_payments_card')));
     await tester.pumpAndSettle();
-    expect(find.text('जमा पेमेंट व बॅग तपशील'), findsOneWidget);
+    expect(find.text('एकूण खाद्य रक्कम तपशील'), findsOneWidget);
     expect(find.text('एकूण बॅग'), findsOneWidget);
     expect(find.text('एकूण रक्कम'), findsOneWidget);
+    await tester.tap(find.textContaining('जमा ('));
+    await tester.pumpAndSettle();
+    expect(find.text('जमा पेमेंट व बॅग तपशील'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
